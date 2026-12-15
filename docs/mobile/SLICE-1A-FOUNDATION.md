@@ -27,7 +27,11 @@ for target evidence and unresolved shared helper issues.
    runtime artifacts are never removed by the app. Disconnect retries are
    bounded. A real-helper CTest starts and authenticates a fresh helper, attaches
    a second IPC connection to the same instance, and verifies guarded cleanup.
-4. Contact model pending.
+4. ContactModel projects only completed, validated helper friend generations.
+   A disconnect clears the projection. It rejects duplicate stable keys or
+   numeric IDs, validates presence and caps the list at the helper's 64 entries.
+   Selection follows the stable contact key through presence changes. Tests
+   cover snapshots, changed presence, invalid data and stale generations.
 5. Standalone UI pending.
 6. Target interoperability, device checks, and final documentation pending.
 

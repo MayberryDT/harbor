@@ -12,7 +12,7 @@ add_executable(protocol_test tests/protocol_test.cpp)
 target_link_libraries(protocol_test PRIVATE harbor_protocol Qt6::Test)
 add_test(NAME protocol_test COMMAND protocol_test)
 
-add_library(harbor_client harborclient.cpp helpermanager.cpp)
+add_library(harbor_client harborclient.cpp helpermanager.cpp contactmodel.cpp)
 target_link_libraries(harbor_client PUBLIC harbor_protocol Qt6::Network)
 
 add_executable(client_test tests/client_test.cpp)
@@ -27,3 +27,7 @@ if(HARBOR_TEST_HELPER)
     set_tests_properties(helper_test PROPERTIES
         ENVIRONMENT "HARBOR_MOBILE_TEST_HELPER=${HARBOR_TEST_HELPER}" TIMEOUT 35)
 endif()
+
+add_executable(contact_test tests/contact_test.cpp)
+target_link_libraries(contact_test PRIVATE harbor_client Qt6::Test)
+add_test(NAME contact_test COMMAND contact_test)
