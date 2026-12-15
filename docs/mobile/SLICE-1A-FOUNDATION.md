@@ -12,7 +12,12 @@ for target evidence and unresolved shared helper issues.
    Unlike the CLI, this adapter rejects malformed batches and clears partial
    frames on reset. CTest covers fragmentation, multiple objects, invalid
    UTF-8, malformed input, reset, and oversized lines.
-2. IPC and protocol validation pending.
+2. IPC connects asynchronously to a private filesystem socket. It verifies
+   socket type, owner, permissions and inode, a no-follow private protocol
+   marker, Linux peer UID/PID and process start ticks. It matches a fresh status
+   request and validates the protocol and helper instance before sending
+   `identity.ready` or projecting data. CTest exercises valid and mismatched
+   handshakes, unsafe socket type, disconnect and fresh reconnect correlation.
 3. Helper lifecycle pending.
 4. Contact model pending.
 5. Standalone UI pending.
