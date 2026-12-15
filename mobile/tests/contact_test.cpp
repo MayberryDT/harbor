@@ -41,6 +41,19 @@ private slots:
         QVERIFY(model.selectedName().isEmpty());
     }
 
+    void displaysRemoteNamesOnOneLine()
+    {
+        ContactModel model;
+        model.resetSession(true);
+        model.receive({{"event", "friend.list.begin"}, {"generation", "1"}});
+        auto contact = friendEvent("1", "0", 'a', "offline");
+        contact.insert("name", QStringLiteral("Test\nName\u202E"));
+        model.receive(contact);
+        model.receive({{"event", "friend.list.end"}, {"generation", "1"}});
+        QCOMPARE(model.data(model.index(0), ContactModel::NameRole).toString(),
+                 QString("Test Name"));
+    }
+
     void duplicateOrInvalidRowsCannotBecomeAuthoritative()
     {
         ContactModel model;
@@ -55,6 +68,8 @@ private slots:
         model.receive({{"event", "friend.list.end"}, {"generation", "2"}});
         QVERIFY(model.current());
         QCOMPARE(model.count(), 0);
+        model.receive({{"event", "friend.list.begin"}, {"generation", "invalid"}});
+        QVERIFY(!model.current());
     }
 };
 QTEST_GUILESS_MAIN(ContactTest)

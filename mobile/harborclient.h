@@ -24,7 +24,7 @@ public:
 
     explicit HarborClient(QObject *parent = nullptr);
     ~HarborClient() override;
-    void connectTo(const QString &statePath);
+    void connectTo(const QString &statePath, qint64 launchPid = 0, const QString &launchNonce = {});
     void close();
     bool authenticated() const { return verified; }
     HelperMarker marker() const { return peer; }
@@ -48,6 +48,8 @@ private:
     Protocol protocol;
     QString state;
     QString challenge;
+    QString expectedNonce;
+    qint64 expectedPid = 0;
     HelperMarker peer;
     quint64 socketDevice = 0;
     quint64 socketInode = 0;

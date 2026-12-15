@@ -85,7 +85,11 @@ def main(argv):
         print("%s needs an interactive terminal" % COMMAND, file=sys.stderr)
         return 2
     try:
-        App(" ".join(argv).strip()).run()
+        app = App(" ".join(argv).strip())
+        if app.presence.lock is None:
+            print("%s: could not register with the Harbor client lock" % COMMAND, file=sys.stderr)
+            return 1
+        app.run()
     except KeyboardInterrupt:
         return 130
     return 0

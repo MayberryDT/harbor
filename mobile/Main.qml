@@ -152,7 +152,7 @@ ApplicationWindow {
                 Button {
                     text: qsTr("Retry connection")
                     implicitHeight: 48
-                    enabled: !window.controller.connected
+                    enabled: !window.controller.contactsCurrent
                     onClicked: window.controller.connectHelper()
                 }
                 Button {

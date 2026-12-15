@@ -42,6 +42,22 @@ private slots:
         QCOMPARE(failed.first()[0].value<HarborClient::Failure>(), HarborClient::Failure::Unsafe);
     }
 
+    void rejectsWrongLaunchNonceBeforeStatus()
+    {
+        QTemporaryDir state;
+        QLocalServer server;
+        QVERIFY(server.listen(state.filePath("omaq.sock")));
+        QVERIFY(chmod(QFile::encodeName(server.fullServerName()).constData(), 0600) == 0);
+        QVERIFY(writeMarker(state.path()));
+        HarborClient client;
+        QSignalSpy failed(&client, &HarborClient::failed);
+        client.connectTo(state.path(), getpid(), "expected-nonce");
+        QTRY_COMPARE(failed.size(), 1);
+        QCOMPARE(failed.first()[0].value<HarborClient::Failure>(), HarborClient::Failure::Unsafe);
+        QTRY_VERIFY(server.hasPendingConnections());
+        QVERIFY(!server.nextPendingConnection()->canReadLine());
+    }
+
     void handshake_data()
     {
         QTest::addColumn<int>("markerVersion");

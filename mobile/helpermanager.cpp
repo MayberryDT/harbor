@@ -83,7 +83,7 @@ HelperManager::HelperManager(DevelopmentProfile selected, QObject *parent)
         if (stopping)
             finish(tr("Helper shutdown was not confirmed."));
         else
-            client.connectTo(profile.state);
+            client.connectTo(profile.state, launchedPid, launchNonce);
     });
     connect(&client, &HarborClient::ready, this, &HelperManager::onReady);
     connect(&client, &HarborClient::failed, this, &HelperManager::onFailure);
@@ -150,7 +150,7 @@ void HelperManager::start()
     retries = 0;
     startedInCycle = false;
     emit statusChanged(tr("Checking"), tr("Connecting"), {});
-    client.connectTo(profile.state);
+    client.connectTo(profile.state, launchedPid, launchNonce);
 }
 
 void HelperManager::refresh()
@@ -162,7 +162,7 @@ void HelperManager::refresh()
         if (stopping || !client.authenticated())
             return;
         emit statusChanged(tr("Checking"), tr("Connecting"), {});
-        client.connectTo(profile.state);
+        client.connectTo(profile.state, launchedPid, launchNonce);
     });
 }
 
@@ -219,11 +219,6 @@ void HelperManager::onReady(const QJsonObject &snapshot)
     retries = 0;
     startedInCycle = false;
     const auto marker = client.marker();
-    if (marker.pid == launchedPid && (launchNonce.isEmpty() || marker.nonce != launchNonce)) {
-        client.close();
-        onFailure(HarborClient::Failure::Unsafe);
-        return;
-    }
     const bool ours = marker.pid == launchedPid;
     if (ours && client.stillVerified()) {
         QSaveFile started(presenceDir + "/started");

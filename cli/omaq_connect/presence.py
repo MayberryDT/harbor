@@ -17,15 +17,23 @@ class Presence:
         self.lock = None
         if not self.dir:
             return
+        if ensure_private_dir(os.path.dirname(self.dir)) or ensure_private_dir(self.dir):
+            return
+        # Serialize registration with the last client's check and shutdown.
+        registering = self.exit_lock(7)
+        if registering is None:
+            return
+        fd = None
         try:
-            os.makedirs(os.path.dirname(self.dir), mode=0o700, exist_ok=True)
-            os.makedirs(self.dir, mode=0o700, exist_ok=True)
             path = os.path.join(self.dir, "%d.lock" % os.getpid())
             fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC | os.O_NOFOLLOW, 0o600)
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.lock = (fd, path)
         except OSError:
-            self.lock = None
+            if fd is not None:
+                os.close(fd)
+        finally:
+            os.close(registering)
 
     def others_alive(self):
         alive = False

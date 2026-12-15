@@ -92,11 +92,13 @@ QString HarborClient::token(const QString &prefix)
     return prefix + QUuid::createUuid().toString(QUuid::Id128);
 }
 
-void HarborClient::connectTo(const QString &statePath)
+void HarborClient::connectTo(const QString &statePath, qint64 launchPid, const QString &launchNonce)
 {
     close();
     active = true;
     state = statePath;
+    expectedPid = launchPid;
+    expectedNonce = launchNonce;
     const auto path = QFile::encodeName(state + "/omaq.sock");
     struct stat info {};
     if (!path.startsWith('/') || path.contains('\0')
@@ -118,7 +120,7 @@ void HarborClient::connectTo(const QString &statePath)
 void HarborClient::connected()
 {
     peer = readMarker(state);
-    if (!stillVerified()) {
+    if (!stillVerified() || (peer.pid == expectedPid && peer.nonce != expectedNonce)) {
         fail(Failure::Unsafe);
         return;
     }

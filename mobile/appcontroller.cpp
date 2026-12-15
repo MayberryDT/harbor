@@ -52,7 +52,10 @@ QString AppController::revision() const
 
 void AppController::connectHelper()
 {
-    manager.start();
+    if (connected())
+        manager.refresh();
+    else
+        manager.start();
 }
 
 void AppController::requestClose()

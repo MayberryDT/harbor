@@ -9,8 +9,8 @@ constexpr int MaxContacts = 64;
 QString displayName(QString name, quint32 id)
 {
     // Keep labels on one line and remove control and bidirectional override characters.
-    name.replace(QRegularExpression(QStringLiteral("[\\p{Cc}\\p{Zl}\\p{Zp}\\u202A-\\u202E\\u2066-\\u2069]")),
-                 QStringLiteral(" "));
+    static const QRegularExpression controls(QStringLiteral("[\\p{Cc}\\p{Zl}\\p{Zp}\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}]"));
+    name.replace(controls, QStringLiteral(" "));
     name = name.trimmed();
     return name.isEmpty() ? QObject::tr("Friend %1").arg(id) : name;
 }
@@ -106,8 +106,10 @@ void ContactModel::receive(const QJsonObject &event)
         return;
     const auto rawGeneration = event.value("generation").toString();
     const auto sequence = rawGeneration.toULongLong();
-    if (!sequence || rawGeneration != QString::number(sequence))
+    if (!sequence || rawGeneration != QString::number(sequence)) {
+        discardSnapshot();
         return;
+    }
     if (type == "friend.list.begin") {
         if (sequence > generation) {
             generation = sequence;

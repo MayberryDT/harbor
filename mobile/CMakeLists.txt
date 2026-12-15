@@ -21,11 +21,15 @@ add_test(NAME client_test COMMAND client_test)
 
 set(HARBOR_TEST_HELPER "" CACHE FILEPATH "Built Harbor helper for disposable integration tests")
 if(HARBOR_TEST_HELPER)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(helper_test tests/helper_test.cpp)
     target_link_libraries(helper_test PRIVATE harbor_client Qt6::Test)
+    target_compile_definitions(helper_test PRIVATE
+        HARBOR_TEST_PYTHON="${Python3_EXECUTABLE}"
+        HARBOR_TEST_CLI_PEER="${CMAKE_CURRENT_SOURCE_DIR}/tests/cli_peer.py")
     add_test(NAME helper_test COMMAND helper_test)
     set_tests_properties(helper_test PROPERTIES
-        ENVIRONMENT "HARBOR_MOBILE_TEST_HELPER=${HARBOR_TEST_HELPER}" TIMEOUT 35)
+        ENVIRONMENT "HARBOR_MOBILE_TEST_HELPER=${HARBOR_TEST_HELPER}" TIMEOUT 65)
 endif()
 
 add_executable(contact_test tests/contact_test.cpp)
