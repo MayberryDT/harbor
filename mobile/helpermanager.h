@@ -1,0 +1,51 @@
+#pragma once
+
+#include "harborclient.h"
+
+struct DevelopmentProfile {
+    QString home;
+    QString state;
+    QString runtime;
+    QString helper;
+};
+
+class HelperManager : public QObject {
+    Q_OBJECT
+public:
+    explicit HelperManager(DevelopmentProfile profile, QObject *parent = nullptr);
+    ~HelperManager() override;
+    void start();
+    void shutdown();
+    void refresh();
+
+signals:
+    void ready(const QJsonObject &snapshot);
+    void eventReceived(const QJsonObject &event);
+    void statusChanged(const QString &helper, const QString &ipc, const QString &error);
+    void closingFinished(const QString &note);
+
+private:
+    bool registerPresence();
+    bool launchIfAbsent();
+    void onReady(const QJsonObject &snapshot);
+    void onFailure(HarborClient::Failure kind);
+    void receive(const QJsonObject &event);
+    void finish(const QString &note);
+    void releasePresence();
+    int presenceLock(const QString &name) const;
+
+    DevelopmentProfile profile;
+    HarborClient client;
+    QTimer timer;
+    QString presenceDir;
+    QString presenceName;
+    QString launchNonce;
+    QString shutdownRequest;
+    int presenceFd = -1;
+    int startupFd = -1;
+    int exitFd = -1;
+    qint64 launchedPid = 0;
+    int retries = 0;
+    bool stopping = false;
+    bool startedInCycle = false;
+};
