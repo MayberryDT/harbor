@@ -12,9 +12,18 @@ add_executable(protocol_test tests/protocol_test.cpp)
 target_link_libraries(protocol_test PRIVATE harbor_protocol Qt6::Test)
 add_test(NAME protocol_test COMMAND protocol_test)
 
-add_library(harbor_client harborclient.cpp)
+add_library(harbor_client harborclient.cpp helpermanager.cpp)
 target_link_libraries(harbor_client PUBLIC harbor_protocol Qt6::Network)
 
 add_executable(client_test tests/client_test.cpp)
 target_link_libraries(client_test PRIVATE harbor_client Qt6::Test)
 add_test(NAME client_test COMMAND client_test)
+
+set(HARBOR_TEST_HELPER "" CACHE FILEPATH "Built Harbor helper for disposable integration tests")
+if(HARBOR_TEST_HELPER)
+    add_executable(helper_test tests/helper_test.cpp)
+    target_link_libraries(helper_test PRIVATE harbor_client Qt6::Test)
+    add_test(NAME helper_test COMMAND helper_test)
+    set_tests_properties(helper_test PROPERTIES
+        ENVIRONMENT "HARBOR_MOBILE_TEST_HELPER=${HARBOR_TEST_HELPER}" TIMEOUT 35)
+endif()

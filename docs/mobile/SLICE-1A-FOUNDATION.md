@@ -18,7 +18,15 @@ for target evidence and unresolved shared helper issues.
    request and validates the protocol and helper instance before sending
    `identity.ready` or projecting data. CTest exercises valid and mismatched
    handshakes, unsafe socket type, disconnect and fresh reconnect correlation.
-3. Helper lifecycle pending.
+3. HelperManager requires explicit private development paths. It discovers an
+   existing helper before startup, shares the CLI presence namespace, and
+   leaves the helper's home/state locks as the final startup arbitration.
+   It binds ownership to the authenticated marker's PID and launch nonce, then
+   uses only the correlated guarded shutdown operation with no other registered
+   client. Existing helpers are left running on mobile close. Unsafe or stale
+   runtime artifacts are never removed by the app. Disconnect retries are
+   bounded. A real-helper CTest starts and authenticates a fresh helper, attaches
+   a second IPC connection to the same instance, and verifies guarded cleanup.
 4. Contact model pending.
 5. Standalone UI pending.
 6. Target interoperability, device checks, and final documentation pending.
