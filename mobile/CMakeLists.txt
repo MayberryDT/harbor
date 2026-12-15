@@ -3,7 +3,7 @@ project(HarborMobile LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
-find_package(Qt6 REQUIRED COMPONENTS Core Network Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Network Test Quick QuickControls2)
 enable_testing()
 add_library(harbor_protocol protocol.cpp)
 target_link_libraries(harbor_protocol PUBLIC Qt6::Core)
@@ -31,3 +31,22 @@ endif()
 add_executable(contact_test tests/contact_test.cpp)
 target_link_libraries(contact_test PRIVATE harbor_client Qt6::Test)
 add_test(NAME contact_test COMMAND contact_test)
+
+find_package(Git QUIET)
+if(Git_FOUND)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse --short=12 HEAD
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE harbor_revision OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+endif()
+if(NOT harbor_revision)
+    set(harbor_revision "unknown")
+endif()
+
+qt_standard_project_setup(REQUIRES 6.5)
+qt_add_executable(harbor-mobile main.cpp)
+qt_add_qml_module(harbor-mobile URI Harbor.Mobile
+    SOURCES appcontroller.cpp appcontroller.h
+    QML_FILES Main.qml)
+target_compile_definitions(harbor-mobile PRIVATE HARBOR_SOURCE_REVISION="${harbor_revision}")
+target_link_libraries(harbor-mobile PRIVATE harbor_client Qt6::Quick Qt6::QuickControls2)

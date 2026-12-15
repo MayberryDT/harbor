@@ -153,6 +153,19 @@ void HelperManager::start()
     client.connectTo(profile.state);
 }
 
+void HelperManager::refresh()
+{
+    if (stopping)
+        return;
+    // Leave the current socket event before reopening it.
+    QTimer::singleShot(0, this, [this] {
+        if (stopping || !client.authenticated())
+            return;
+        emit statusChanged(tr("Checking"), tr("Connecting"), {});
+        client.connectTo(profile.state);
+    });
+}
+
 bool HelperManager::launchIfAbsent()
 {
     if (startedInCycle || (launchedPid > 0 && (kill(pid_t(launchedPid), 0) == 0 || errno != ESRCH)))

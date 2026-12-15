@@ -16,6 +16,7 @@ public:
     ~HelperManager() override;
     void start();
     void shutdown();
+    void refresh();
 
 signals:
     void ready(const QJsonObject &snapshot);

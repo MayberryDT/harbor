@@ -32,7 +32,11 @@ for target evidence and unresolved shared helper issues.
    numeric IDs, validates presence and caps the list at the helper's 64 entries.
    Selection follows the stable contact key through presence changes. Tests
    cover snapshots, changed presence, invalid data and stale generations.
-5. Standalone UI pending.
+5. Standalone Qt Quick contacts and diagnostics run on Wayland with software
+   rendering. The binary requires `--dev-profile slice0b` and an absolute
+   helper path. The app does not inherit terminal profile overrides or
+   redirect its GUI session to the helper's runtime directory. CMake build,
+   CTest and the module's QML lint pass.
 6. Target interoperability, device checks, and final documentation pending.
 
 Run the framing tests from the checkout with:
