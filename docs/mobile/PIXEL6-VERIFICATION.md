@@ -80,8 +80,11 @@ artifacts on the physical device.
 
 The Pixel CLI opened in a Wayland terminal using the preserved profile. The
 profile probe confirmed a running helper and a reachable private Unix socket.
-That probe measures local socket availability. Pairing, delivery and the
-standalone window are checked separately below.
+The standalone app then launched in the same Wayland session with software
+rendering, `--dev-profile slice0b`, and the absolute helper path. The app
+registered in the shared client directory and the same helper PID and private
+socket were present before and after launch. This confirmed local launch and
+client registration. The probe cannot read the onscreen IPC or Network labels.
 
 Use the phone CLI and a separate disposable desktop profile as in the [Slice 0B communications procedure](SLICE-0B-VERIFICATION.md#encrypted-communication-procedure-and-result). Exchange the one-use invitation privately, compare the displayed safety codes over a trusted channel before acceptance, and exchange harmless messages in both directions. Quit the phone CLI with `:quit` and launch Harbor Mobile.
 
@@ -97,3 +100,9 @@ Close the desktop test CLI with `:quit` and reopen it to drive the contact trans
 ## Scope and outstanding verification
 
 The migration changes these verification notes and the Slice 1A cross-reference. The standalone app, CLI and helper sources are unchanged. The OnePlus results remain in [Slice 1A](SLICE-1A-FOUNDATION.md). Production acceptance still requires resolving the proot hard-link UID translation issue, independently reviewing the friend-map code, and obtaining a supported-host sanitizer run and reliable storage fault injection. Real-peer and physical observations are required before accepting Slice 1A on the Pixel.
+
+The default Git object writer on this checkout left a dangling object link
+under proot. Rewriting the affected staged blobs with
+`git -c core.createObject=rename hash-object -w -- <files>` and committing
+with `git -c core.createObject=rename commit` succeeded. This was a per-command
+Git setting for the verification commit.
