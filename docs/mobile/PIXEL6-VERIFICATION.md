@@ -1,0 +1,99 @@
+# Harbor Mobile on Pixel 6
+
+Migration started 22 December 2026 for [issue #2](https://github.com/MayberryDT/harbor/issues/2) and [draft PR #19](https://github.com/MayberryDT/harbor/pull/19). Pixel 6 is the primary development device. OnePlus 12 remains the secondary compatibility device. The clean checkout matched the PR head at `8a43b6d0ce34d30711f61fddb76eb07a66b68080`, six commits ahead of Harbor main `8c26d529e519404117d0c451090686046949751e`.
+
+## Environment
+
+| Check | Pixel 6 | OnePlus 12 baseline |
+| --- | --- | --- |
+| Platform | Arch Linux ARM, aarch64, eight CPUs, Android kernel `6.1.162-android14-11-g9dd05ae3a1de-ab16261587`, proot | Arch Linux ARM, aarch64, eight CPUs, Android 14 kernel 6.1.157, proot |
+| Resources at intake | 7.4 GiB RAM with 3.2 GiB available, 3.0 GiB swap, 73 GiB available on the checkout filesystem | 10 GiB RAM with 2.8 GiB available, 7.5 GiB swap, 147 GiB available storage |
+| Graphics | Wayland with software rendering requested by the launcher. `wayland-0` is a UID-0 mode-700 socket under `/run/user/0`. | Same socket path, mode and launcher configuration |
+| Native toolchain | GCC 16.1.1, Make 4.4.1, CMake 4.5.2, pkgconf 3.0.11, Python 3.14.10, Node 26.15.1, Qt 6.12.1 | GCC 16.1.1, Make 4.4.1, CMake 4.5.1, Python 3.14.10, Node 26.15.0, Qt 6.12.1 |
+
+The approved full package transaction installed 81 packages and upgrades. Pacman timed out on the first mirror and completed via configured fallbacks. The launcher root is unbooted, so service, device and bus reload hooks were skipped. The transaction did not start a bootstrap service. `qrencode` and `zbar` from the OnePlus follow-up were outside this transaction.
+
+```sh
+pacman -Syu --needed --noconfirm gcc make binutils pkgconf cmake python nodejs \
+  toxcore libsignal-protocol-c sqlite openssl libpulse libpng libjpeg-turbo \
+  libwebp qt6-base qt6-declarative qt6-wayland
+```
+
+The installed `pkg-config` modules report Tox 0.2.23, Signal 2.3.3, SQLite 3.55.0, OpenSSL 4.1.1, PulseAudio `17.0-134-g77d25`, libpng 1.6.59, libjpeg 3.2.1 and libwebp 1.6.0. The installed Arch packages are `qt6-base` 6.12.1-2, `qt6-declarative` 6.12.1-1 and `qt6-wayland` 6.12.1-1. No packages were installed during the follow-up verification.
+
+## Build and launch
+
+From the checkout root in the launcher’s Wayland session:
+
+```sh
+git rev-parse HEAD
+pkg-config --exists toxcore libsignal-protocol-c sqlite3 libcrypto libpulse libpng libjpeg libwebp
+make -B -j2 helper
+file helper/omaq
+ldd helper/omaq
+cmake -S mobile -B /tmp/harbor-mobile-build -DHARBOR_TEST_HELPER="$PWD/helper/omaq"
+cmake --build /tmp/harbor-mobile-build -j2
+ctest --test-dir /tmp/harbor-mobile-build --output-on-failure
+cmake --build /tmp/harbor-mobile-build --target harbor-mobile_qmllint
+make arch
+python -I tests/cli_arch_test.py
+python tests/cli-pty.py
+python -m unittest discover -s tests -p '*test.py'
+sh tests/no-signal-build.sh
+make -j2 test
+```
+
+The Pixel profile path was absent at intake. Its root and three subdirectories were created on this device under `~/.local/share/harbor-mobile-slice0b`. The follow-up confirmed all four directories still have mode 700 and found the existing mode-600 Tox save. It reused the disposable Pixel profile in place and did not import OnePlus data. Keep this profile on the Pixel and reuse it for restart checks.
+
+```sh
+profile="$HOME/.local/share/harbor-mobile-slice0b"
+HARBOR_HOME="$profile/home" HARBOR_STATE="$profile/state" \
+  XDG_RUNTIME_DIR="$profile/runtime" python cli/omaq.py
+```
+
+Quit the CLI with `:quit` before starting the standalone app. Keep the launcher Wayland runtime when launching Qt.
+
+```sh
+QT_QUICK_BACKEND=software /tmp/harbor-mobile-build/harbor-mobile \
+  --dev-profile slice0b --helper "$PWD/helper/omaq"
+```
+
+## Automated verification
+
+| Check | Pixel 6 result |
+| --- | --- |
+| Native ARM64 helper | Rebuilt with `HAVE_TOX` and `HAVE_SIGNAL`. `file` identified an aarch64 PIE, `ldd` resolved Tox, Signal and the other dynamic libraries, and the repository hardening check passed. |
+| Standalone Qt application | CMake configure and build passed for aarch64 with Qt 6.12.1. CMake reported missing optional Vulkan headers in this software-rendered environment. |
+| Mobile CTest | 4/4 passed. The protocol, IPC client and contact projection tests passed, as did both real-helper cases for adoption and guarded shutdown. The shared case confirmed a CLI client waited on the exit mutex, attached to the mobile-started helper, and shut it down on `:quit` after mobile left it running. |
+| QML and CLI | `harbor-mobile_qmllint`, `make arch`, the CLI architecture check, the real-helper CLI PTY suite, and `tests/no-signal-build.sh` passed. All 163 Python tests passed. The OnePlus theme reload failure did not reproduce on this run. |
+| Shared sanitizer suite | `make -j2 test` built the test targets and stopped in the first binary before executing its tests. ASan's requested mapping exceeded the Android/proot user virtual-address limit. `LD_PRELOAD` was unset in this session. A supported host still needs to run the full suite. |
+
+The lifecycle review confirmed that the mobile startup lock serializes mobile
+launch attempts, the shared exit mutex guards CLI registration against the
+mobile close decision, and an existing helper is left to its owner. The
+mobile client leaves stale runtime artifacts in place and bounds its reconnect
+attempts. The real-helper suite covers clean ownership and shutdown. It does
+not simulate simultaneous cold starts, interrupted shutdown, or stale runtime
+artifacts on the physical device.
+
+## Physical acceptance
+
+The Pixel CLI opened in a Wayland terminal using the preserved profile. The
+profile probe confirmed a running helper and a reachable private Unix socket.
+That probe measures local socket availability. Pairing, delivery and the
+standalone window are checked separately below.
+
+Use the phone CLI and a separate disposable desktop profile as in the [Slice 0B communications procedure](SLICE-0B-VERIFICATION.md#encrypted-communication-procedure-and-result). Exchange the one-use invitation privately, compare the displayed safety codes over a trusted channel before acceptance, and exchange harmless messages in both directions. Quit the phone CLI with `:quit` and launch Harbor Mobile.
+
+| Check | Pixel 6 observation |
+| --- | --- |
+| Desktop pairing, safety-code comparison and two-way messages | Pending |
+| Desktop contact displayed, offline and online transitions shown, Diagnostics distinguishes Local IPC from Network | Pending |
+| Touch navigation, portrait/landscape rotation and Android app switching | Pending |
+| Diagnostics → Close Harbor, reopen the same profile, then verify the existing conversation and history in the CLI | Pending |
+
+Close the desktop test CLI with `:quit` and reopen it to drive the contact transitions. Use **Diagnostics → Close Harbor** for coordinated mobile closure. Reopen the same profile to check the contact still appears. Close the app before returning to the phone CLI to verify history and another round trip. Share outcomes only. Keep invite links, safety codes, names and message text private.
+
+## Scope and outstanding verification
+
+The migration changes these verification notes and the Slice 1A cross-reference. The standalone app, CLI and helper sources are unchanged. The OnePlus results remain in [Slice 1A](SLICE-1A-FOUNDATION.md). Production acceptance still requires resolving the proot hard-link UID translation issue, independently reviewing the friend-map code, and obtaining a supported-host sanitizer run and reliable storage fault injection. Real-peer and physical observations are required before accepting Slice 1A on the Pixel.

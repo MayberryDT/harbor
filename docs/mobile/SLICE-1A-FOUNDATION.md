@@ -4,6 +4,9 @@ Issue [#2](https://github.com/MayberryDT/harbor/issues/2) tracks acceptance.
 The feature branch starts at Harbor main `8c26d529` (merged Slice 0).
 See [Slice 0](SLICE-0-FEASIBILITY.md) and [Slice 0B](SLICE-0B-VERIFICATION.md)
 for target evidence and unresolved shared helper issues.
+See [Pixel 6 verification](PIXEL6-VERIFICATION.md) for the primary development
+device's migration and acceptance evidence. The results below are from the
+OnePlus 12, which remains the secondary compatibility device.
 
 ## Progress
 
