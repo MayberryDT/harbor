@@ -86,6 +86,15 @@ registered in the shared client directory and the same helper PID and private
 socket were present before and after launch. This confirmed local launch and
 client registration. The probe cannot read the onscreen IPC or Network labels.
 
+On 24 December 2026, the checkout matched draft PR #19 at
+`3c817e31afbf41024509e5bf63b08e99a912a449`. The temporary Qt build directory
+was missing. Reconfiguring and rebuilding with the existing Tox and Signal
+helper succeeded, all four mobile CTest targets passed, and QML lint passed.
+Before the CLI launch, the profile probe found an existing private socket it
+could not connect to. After starting the CLI in tmux against the existing
+Pixel profile, the probe connected and found a marker for a live helper. The
+cause of the initial connection failure is unknown.
+
 Use the phone CLI and a separate disposable desktop profile as in the [Slice 0B communications procedure](SLICE-0B-VERIFICATION.md#encrypted-communication-procedure-and-result). Exchange the one-use invitation privately, compare the displayed safety codes over a trusted channel before acceptance, and exchange harmless messages in both directions. Quit the phone CLI with `:quit` and launch Harbor Mobile.
 
 | Check | Pixel 6 observation |
