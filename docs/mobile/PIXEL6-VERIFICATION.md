@@ -95,11 +95,17 @@ could not connect to. After starting the CLI in tmux against the existing
 Pixel profile, the probe connected and found a marker for a live helper. The
 cause of the initial connection failure is unknown.
 
+During the presence check, the user reported QML binding loop warnings for
+the `text`, `button`, and `buttonText` palette roles on Wayland. `Main.qml`
+now binds those roles and their matching roles to shared color values. The
+app rebuilt, all four mobile CTest targets and QML lint passed, and a follow-up
+Wayland launch against the same Pixel profile logged no palette warnings.
+
 Use the phone CLI and a separate disposable desktop profile as in the [Slice 0B communications procedure](SLICE-0B-VERIFICATION.md#encrypted-communication-procedure-and-result). Exchange the one-use invitation privately, compare the displayed safety codes over a trusted channel before acceptance, and exchange harmless messages in both directions. Quit the phone CLI with `:quit` and launch Harbor Mobile.
 
 | Check | Pixel 6 observation |
 | --- | --- |
-| Desktop pairing, safety-code comparison and two-way messages | Pending |
+| Desktop pairing, safety-code comparison and two-way messages | On 24 December the user reported that the disposable desktop invitation worked, the safety codes matched, and indicators worked when sending simple test messages. The desktop CLI added a separate Pixel contact alongside its existing OnePlus contact. Arrival in each direction and the exact receipt states were not reported separately. |
 | Desktop contact displayed, offline and online transitions shown, Diagnostics distinguishes Local IPC from Network | Pending |
 | Touch navigation, portrait/landscape rotation and Android app switching | Pending |
 | Diagnostics → Close Harbor, reopen the same profile, then verify the existing conversation and history in the CLI | Pending |
@@ -108,7 +114,7 @@ Close the desktop test CLI with `:quit` and reopen it to drive the contact trans
 
 ## Scope and outstanding verification
 
-The migration changes these verification notes and the Slice 1A cross-reference. The standalone app, CLI and helper sources are unchanged. The OnePlus results remain in [Slice 1A](SLICE-1A-FOUNDATION.md). Production acceptance still requires resolving the proot hard-link UID translation issue, independently reviewing the friend-map code, and obtaining a supported-host sanitizer run and reliable storage fault injection. Real-peer and physical observations are required before accepting Slice 1A on the Pixel.
+The migration changes these verification notes and the Slice 1A cross-reference. The physical acceptance follow-up also corrects the standalone app's palette bindings. The OnePlus results remain in [Slice 1A](SLICE-1A-FOUNDATION.md). Production acceptance still requires resolving the proot hard-link UID translation issue, independently reviewing the friend-map code, and obtaining a supported-host sanitizer run and reliable storage fault injection. Real-peer and physical observations are required before accepting Slice 1A on the Pixel.
 
 The default Git object writer on this checkout left a dangling object link
 under proot. Rewriting the affected staged blobs with

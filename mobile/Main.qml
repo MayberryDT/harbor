@@ -7,6 +7,8 @@ import Harbor.Mobile
 ApplicationWindow {
     id: window
     required property AppController controller
+    readonly property color foregroundColor: "#e3e8ed"
+    readonly property color controlColor: "#20262d"
     width: 400
     height: 680
     minimumWidth: 300
@@ -16,12 +18,12 @@ ApplicationWindow {
     color: palette.window
 
     palette.window: "#15191e"
-    palette.windowText: "#e3e8ed"
-    palette.base: "#20262d"
+    palette.windowText: window.foregroundColor
+    palette.base: window.controlColor
     palette.alternateBase: "#282f37"
-    palette.text: palette.windowText
-    palette.button: palette.base
-    palette.buttonText: palette.windowText
+    palette.text: window.foregroundColor
+    palette.button: window.controlColor
+    palette.buttonText: window.foregroundColor
     palette.highlight: "#35546a"
     palette.highlightedText: "#ffffff"
 
