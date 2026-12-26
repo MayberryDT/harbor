@@ -17,6 +17,7 @@ class Conversation : public QObject {
 public:
     using Writer = std::function<bool(const QJsonObject &)>;
     explicit Conversation(Writer write);
+    void suspendMappings();
     void disconnectSession();
     void start(const QString &identity, const QString &instance);
     void contacts(const QHash<QString, QString> &mapping);

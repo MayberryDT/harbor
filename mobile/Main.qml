@@ -13,7 +13,9 @@ ApplicationWindow {
     width: 400
     height: 680
     minimumWidth: 300
-    minimumHeight: 300
+    minimumHeight: 160
+    readonly property bool compact: width > height && tabs.currentIndex === 0
+        && controller.selectedName.length > 0 && (InputMethod.visible || height < 320 || editor.activeFocus)
     visible: true
     title: qsTr("Harbor Mobile")
     color: palette.window
@@ -41,6 +43,7 @@ ApplicationWindow {
 
     header: TabBar {
         id: tabs
+        visible: !window.compact
         TabButton { text: qsTr("Contacts"); implicitHeight: 48 }
         TabButton { text: qsTr("Diagnostics"); implicitHeight: 48 }
     }
@@ -52,9 +55,9 @@ ApplicationWindow {
 
     StackLayout {
         anchors.fill: parent
-        anchors.margins: 8
+        anchors.margins: window.compact ? 2 : 8
         anchors.bottomMargin: InputMethod.visible && InputMethod.keyboardRectangle.height > 0
-            ? Math.max(8, window.height - InputMethod.keyboardRectangle.y) : 8
+            ? Math.max(8, window.height - InputMethod.keyboardRectangle.y) : (window.compact ? 2 : 8)
         currentIndex: tabs.currentIndex
 
         ColumnLayout {
@@ -116,12 +119,12 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: window.controller.selectedName.length > 0
-                spacing: 4
+                spacing: window.compact ? 0 : 4
 
                 RowLayout {
                     Button {
                         text: qsTr("Back")
-                        implicitHeight: 44
+                        implicitHeight: window.compact ? 34 : 44
                         onClicked: window.controller.selectContact(-1)
                     }
                     StatusLabel {
@@ -273,7 +276,7 @@ ApplicationWindow {
                     }
                     Button {
                         text: qsTr("Send")
-                        implicitHeight: 48
+                        implicitHeight: window.compact ? 44 : 48
                         enabled: window.chat.loaded && !window.chat.warning.length
                                  && editor.text.trim().length > 0 && !editor.inputMethodComposing
                         onClicked: {

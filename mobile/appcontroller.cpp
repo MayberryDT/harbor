@@ -15,7 +15,7 @@ AppController::AppController(DevelopmentProfile profile)
         if (model.current())
             conversation.contacts(model.mappings());
         else
-            conversation.disconnectSession();
+            conversation.suspendMappings();
     });
     connect(&model, &ContactModel::changed, this, &AppController::changed);
     connect(&manager, &HelperManager::statusChanged, this,

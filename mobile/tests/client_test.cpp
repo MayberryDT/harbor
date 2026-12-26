@@ -151,6 +151,19 @@ private slots:
                 QVERIFY(app.chat()->draft().isEmpty());
             } else {
                 QCOMPARE(app.chat()->draft(), "draft");
+                publish({{"event", "friend.list.begin"}, {"generation", "2"}});
+                publish({{"event", "friend.info"}, {"generation", "2"}, {"id", "bad"}});
+                QTRY_COMPARE(app.contactCount(), 0);
+                QVERIFY(app.chat()->draft().isEmpty());
+                publish({{"event", "friend.list.begin"}, {"generation", "3"}});
+                publish({{"event", "friend.info"}, {"generation", "3"}, {"id", id}, {"key", key},
+                         {"name", "Test"}, {"status", "online"}, {"online", true}});
+                publish({{"event", "friend.list.end"}, {"generation", "3"}});
+                QTRY_COMPARE(app.chat()->draft(), "draft");
+                QTRY_VERIFY(peer->canReadLine());
+                const auto retry = QJsonDocument::fromJson(peer->readLine()).object();
+                QCOMPARE(retry.value("op").toString(), "history");
+                QVERIFY(retry.value("id").toString() != previous);
                 publish({{"event", "snapshot"}, {"instance", Instance}, {"locked", true}});
                 QTRY_COMPARE(app.contactCount(), 0);
                 QVERIFY(app.chat()->draft().isEmpty());

@@ -51,12 +51,17 @@ void Conversation::invalidate(Thread &thread)
 
 void Conversation::disconnectSession()
 {
+    session.clear();
+    suspendMappings();
+}
+
+void Conversation::suspendMappings()
+{
     if (!active.isEmpty())
         resume = active;
     for (auto &thread : threads)
         invalidate(thread);
     ids.clear();
-    session.clear();
     open({});
 }
 
