@@ -133,6 +133,11 @@ session restores it with a fresh history request. The serial ARM64 build,
 all five CTest targets with zero skips, mobile QML lint, both architecture
 checks, CLI PTY, 163 Python tests and the no-Signal guard passed again.
 
+The final presentation change in `9b73c4734d7f1f657851aab24e8075860658c941`
+dims the disabled Send button and adds an explicit warning and accessibility
+description. The serial build, five CTest targets, mobile lint and architecture
+check passed on that revision.
+
 ### Paired device
 
 After the restart, a profile probe found a stale socket. The normal CLI
@@ -147,11 +152,18 @@ These observations establish process startup only.
 | Pixel to desktop | Arrival confirmed. Pixel showed **Delivered**. Exact count and other states unconfirmed. |
 | Desktop to Pixel | Live arrival confirmed. Desktop CLI showed a read checkmark with the chat open. |
 | Portrait keyboard, multiline paste, editing, latest message and Send | Passed with text and smileys. Image-based keyboard input exposed a local path on the initial build. |
+| Image-based keyboard input on the reopened build | Warning shown and sending blocked. User found the disabled state hard to see. |
 | Landscape rotation with the keyboard open | Functional but too cramped for practical use on the initial build. |
 | Older-message scroll position, live arrival indicator and touch navigation | Untested |
-| Read suppression in Diagnostics, background and other chats | Untested |
+| Diagnostics | Double arrows appeared dim immediately and brightened only after returning to chat. The desktop CLI legend identifies this as Delivered then Read. |
+| Background and unselected chats | Untested |
 | Guarded close and reopen with saved history | Diagnostics close passed. The private socket disappeared. On reopen the user saw each message once and the outgoing state was **Read**. |
 | Reconnect without duplicate sends and app switching | Untested |
+
+The desktop legend in `cli/omaq_connect/modals.py` and rendering in
+`view.py` use a single arrow for Sent, dim double arrows for Delivered and
+bright double arrows for Read. The Diagnostics observation included the
+brightness transition. The first live reply was described as a checkmark.
 
 Use the paired desktop CLI as the peer and the GUI for every phone-side
 exchange. Record only outcomes and the states actually observed. Leave
