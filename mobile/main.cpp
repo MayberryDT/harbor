@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     QQuickStyle::setStyle("Basic");
 
     QCommandLineParser parser;
-    parser.setApplicationDescription("Harbor Mobile Slice 1B development client");
+    parser.setApplicationDescription("Harbor Mobile Slice 1C development client");
     parser.addHelpOption();
     const QCommandLineOption profileOption("dev-profile", "Select the disposable slice0b profile.", "name");
     const QCommandLineOption helperOption("helper", "Absolute path to the built Harbor helper.", "path");
@@ -32,7 +32,15 @@ int main(int argc, char **argv)
     const auto base = QDir::homePath() + "/.local/share/harbor-mobile-slice0b";
     AppController controller({base + "/home", base + "/state", base + "/runtime", helper});
     QQmlApplicationEngine engine;
-    engine.setInitialProperties({{"controller", QVariant::fromValue(&controller)}});
+    QVariantMap properties{{"controller", QVariant::fromValue(&controller)}};
+    const auto scale = qgetenv("HARBOR_MOBILE_TEXT_SCALE").toDouble();
+    if (scale >= 1.0 && scale <= 1.4)
+        properties.insert("textScale", scale);
+    bool ok = false;
+    const auto clearance = qEnvironmentVariableIntValue("HARBOR_MOBILE_KEYBOARD_CLEARANCE", &ok);
+    if (ok && clearance >= 0 && clearance <= 112)
+        properties.insert("keyboardClearance", clearance);
+    engine.setInitialProperties(properties);
     engine.loadFromModule("Harbor.Mobile", "Main");
     if (engine.rootObjects().isEmpty())
         return 1;

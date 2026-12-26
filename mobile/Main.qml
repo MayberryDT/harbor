@@ -7,9 +7,36 @@ import Harbor.Mobile
 ApplicationWindow {
     id: window
     required property AppController controller
-    readonly property var chat: controller.chat
-    readonly property color foregroundColor: "#e3e8ed"
-    readonly property color controlColor: "#20262d"
+    property var chat: controller.chat
+    property real textScale: 1.2
+    property int keyboardClearance: 80
+    // A resized Wayland window already ends above the keyboard.
+    readonly property rect keyboard: InputMethod.keyboardRectangle
+    readonly property real keyboardOverlap: InputMethod.visible && keyboard.height > 0
+        && keyboard.y + keyboard.height >= height && keyboard.y > 0 ? Math.max(0, height - keyboard.y) : 0
+
+    QtObject {
+        id: theme
+        readonly property int gap: 8
+        readonly property int touch: 48
+        readonly property int action: window.compact ? 40 : touch
+        readonly property int title: px(20)
+        readonly property int name: px(18)
+        readonly property int body: px(17)
+        readonly property int button: px(16)
+        readonly property int detail: px(15)
+        readonly property int presence: px(14)
+        readonly property int stamp: px(13)
+        readonly property color ink: "#e3e8ed"
+        readonly property color muted: "#bcc8d4"
+        readonly property color surface: "#20262d"
+        readonly property color field: "#2a3540"
+        readonly property color outline: "#8294a6"
+        readonly property color accent: "#94d4ff"
+        readonly property color online: "#9cdda8"
+        readonly property color warning: "#ffc8a8"
+        function px(size: int): int { return Math.round(size * window.textScale) }
+    }
     width: 400
     height: 680
     minimumWidth: 300
@@ -21,12 +48,12 @@ ApplicationWindow {
     color: palette.window
 
     palette.window: "#15191e"
-    palette.windowText: window.foregroundColor
-    palette.base: window.controlColor
+    palette.windowText: theme.ink
+    palette.base: theme.surface
     palette.alternateBase: "#282f37"
-    palette.text: window.foregroundColor
-    palette.button: window.controlColor
-    palette.buttonText: window.foregroundColor
+    palette.text: theme.ink
+    palette.button: theme.surface
+    palette.buttonText: theme.ink
     palette.highlight: "#35546a"
     palette.highlightedText: "#ffffff"
 
@@ -41,28 +68,59 @@ ApplicationWindow {
         function onCloseReady() { Qt.callLater(window.close) }
     }
 
+    component Action: Button {
+        font.pixelSize: theme.button
+        implicitHeight: theme.action
+        horizontalPadding: 12
+        implicitWidth: implicitContentWidth + leftPadding + rightPadding
+    }
+
+    component NavigationTab: TabButton {
+        id: tab
+        implicitHeight: theme.touch
+        font.pixelSize: theme.button
+        horizontalPadding: 4
+        contentItem: Label {
+            text: tab.text
+            font: tab.font
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 14
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 3
+            visible: tab.checked
+            color: theme.accent
+        }
+    }
+
     header: TabBar {
         id: tabs
+        objectName: "tabs"
         visible: !window.compact
-        TabButton { text: qsTr("Contacts"); implicitHeight: 48 }
-        TabButton { text: qsTr("Diagnostics"); implicitHeight: 48 }
+        NavigationTab { text: qsTr("Contacts") }
+        NavigationTab { objectName: "diagnosticsTab"; text: qsTr("Diagnostics") }
     }
 
     component MessageBubble: Rectangle {
         required property int index
         required property var entry
+        required property Label messageText
     }
 
     component StatusLabel: Label {
         textFormat: Text.PlainText
+        font.pixelSize: theme.detail
         wrapMode: Text.Wrap
     }
 
     StackLayout {
         anchors.fill: parent
-        anchors.margins: window.compact ? 2 : 8
-        anchors.bottomMargin: InputMethod.visible && InputMethod.keyboardRectangle.height > 0
-            ? Math.max(8, window.height - InputMethod.keyboardRectangle.y) : (window.compact ? 2 : 8)
+        anchors.margins: window.compact ? 2 : theme.gap
+        anchors.bottomMargin: Math.max(anchors.margins, window.keyboardOverlap)
         currentIndex: tabs.currentIndex
 
         ColumnLayout {
@@ -72,7 +130,7 @@ ApplicationWindow {
                 visible: window.controller.selectedName.length === 0
                 Layout.fillHeight: true
                 Layout.fillWidth: true
-                Layout.minimumHeight: 100
+                bottomMargin: window.keyboardClearance
                 clip: true
                 model: window.controller.contacts
                 ScrollBar.vertical: ScrollBar {}
@@ -83,26 +141,32 @@ ApplicationWindow {
                     required property string presence
                     required property int unread
                     width: ListView.view.width
-                    height: 54
+                    height: Math.max(theme.touch, contentItem.implicitHeight + 16)
                     text: contactName
                     Accessible.description: presence
                     onClicked: window.controller.selectContact(index)
                     contentItem: RowLayout {
-                        spacing: 12
-                        Label {
+                        spacing: theme.gap
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            text: contact.contactName
-                            textFormat: Text.PlainText
-                            elide: Text.ElideRight
+                            spacing: 2
+                            StatusLabel {
+                                Layout.fillWidth: true
+                                text: contact.contactName
+                                font.pixelSize: theme.name
+                                maximumLineCount: 1
+                                elide: Text.ElideRight
+                            }
+                            StatusLabel {
+                                text: contact.presence
+                                font.pixelSize: theme.presence
+                                color: contact.presence === "online" ? theme.online : theme.muted
+                            }
                         }
                         StatusLabel {
                             visible: contact.unread > 0
                             text: qsTr("%1 unread").arg(contact.unread)
-                        }
-                        Label {
-                            text: contact.presence
-                            textFormat: Text.PlainText
-                            color: contact.presence === "online" ? "#9cdda8" : "#b8c1ca"
+                            color: theme.accent
                         }
                     }
                 }
@@ -127,18 +191,30 @@ ApplicationWindow {
                 spacing: window.compact ? 0 : 4
 
                 RowLayout {
-                    Button {
+                    Action {
                         text: qsTr("Back")
-                        implicitHeight: window.compact ? 34 : 44
+                        objectName: "back"
                         onClicked: window.controller.selectContact(-1)
                     }
                     StatusLabel {
                         Layout.fillWidth: true
-                        text: window.controller.selectedName + " · " + window.controller.selectedPresence
+                        text: window.controller.selectedName
+                        font.pixelSize: theme.title
                         maximumLineCount: 1
                         elide: Text.ElideRight
                     }
-                    Button {
+                    StatusLabel {
+                        visible: !(window.compact && timeline.incoming) && !(window.chat.failed && window.width < 360)
+                        text: window.controller.selectedPresence
+                        font.pixelSize: theme.presence
+                        color: text === "online" ? theme.online : theme.muted
+                    }
+                    Action {
+                        visible: window.compact && timeline.incoming
+                        text: qsTr("New messages")
+                        onClicked: timeline.latest()
+                    }
+                    Action {
                         visible: window.chat.failed
                         text: qsTr("Retry")
                         onClicked: window.chat.reload()
@@ -147,11 +223,12 @@ ApplicationWindow {
 
                 StatusLabel {
                     Layout.fillWidth: true
-                    visible: text.length > 0
+                    visible: !window.compact && text.length > 0
                     text: window.chat.readHint
                 }
                 Flickable {
                     id: timeline
+                    objectName: "timeline"
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
@@ -161,14 +238,33 @@ ApplicationWindow {
                     ScrollBar.vertical: ScrollBar {}
                     property bool following: true
                     property bool incoming: false
+                    property Item readingRow
+                    property real readingOffset: 0
+                    function rememberRow(): void {
+                        readingRow = null
+                        for (let i = 0; i < bubbles.count; ++i) {
+                            const row = bubbles.itemAt(i)
+                            if (row && row.y + row.height > contentY) {
+                                readingRow = row
+                                readingOffset = contentY - row.y
+                                break
+                            }
+                        }
+                    }
                     function latest(): void {
+                        readingRow = null
                         following = true
                         incoming = false
                         contentY = Math.max(0, contentHeight - height)
                     }
                     function follow(): void {
-                        if (following && !moving)
+                        if (moving)
+                            return
+                        if (following)
                             latest()
+                        else if (readingRow)
+                            contentY = Math.max(0, Math.min(contentHeight - height,
+                                readingRow.y + Math.min(readingOffset, readingRow.height - 1)))
                     }
                     onFollowingChanged: window.chat.follow(following)
                     onMovementStarted: following = false
@@ -176,6 +272,8 @@ ApplicationWindow {
                         following = atYEnd
                         if (following)
                             incoming = false
+                        else
+                            rememberRow()
                     }
                     onHeightChanged: Qt.callLater(follow)
                     onContentHeightChanged: Qt.callLater(follow)
@@ -207,32 +305,42 @@ ApplicationWindow {
                                 const item = bubbles.itemAt(i) as MessageBubble
                                 if (!item || !item.visible || item.height <= 0)
                                     continue
-                                const overlap = Math.min(top + timeline.height, item.y + item.height)
-                                              - Math.max(top, item.y)
-                                if (overlap >= Math.min(item.height, timeline.height) / 2)
+                                // A short viewport can show only padding and a timestamp.
+                                const body = item.messageText
+                                const start = body.mapToItem(messages, 0, 0).y
+                                const overlap = Math.min(top + timeline.height, start + body.height)
+                                              - Math.max(top, start)
+                                const line = body.height / Math.max(1, body.lineCount)
+                                if (line > 0 && overlap >= Math.max(line, Math.min(body.height, timeline.height) / 2))
                                     ids.push(item.entry.id)
                             }
-                            window.chat.read(true, timeline.atYEnd, ids)
+                            window.chat.read(true, timeline.atYEnd && !timeline.incoming, ids)
                         }
                     }
                     Column {
                         id: messages
                         width: timeline.width
-                        spacing: 6
+                        spacing: theme.gap
                         StatusLabel {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
-                            text: window.chat.status
+                            text: [window.chat.status, window.compact ? window.chat.readHint : ""].filter(Boolean).join("\n")
                         }
-                        Button {
+                        Action {
                             anchors.horizontalCenter: parent.horizontalCenter
                             visible: window.chat.earlier
                             text: qsTr("Show earlier messages")
                             onClicked: {
                                 const distance = timeline.contentHeight - timeline.contentY
                                 timeline.following = false
+                                timeline.readingRow = null
                                 window.chat.more()
-                                Qt.callLater(() => timeline.contentY = timeline.contentHeight - distance)
+                                Qt.callLater(() => {
+                                    if (!timeline.following) {
+                                        timeline.contentY = timeline.contentHeight - distance
+                                        timeline.rememberRow()
+                                    }
+                                })
                             }
                         }
                         Repeater {
@@ -240,30 +348,33 @@ ApplicationWindow {
                             model: window.chat
                             delegate: MessageBubble {
                                 id: bubble
+                                messageText: body
                                 width: Math.min(messages.width * 0.9, Math.max(body.implicitWidth,
                                                 metadata.implicitWidth, restore.visible ? restore.implicitWidth : 0) + 24)
                                 x: entry.outgoing ? messages.width - width : 0
-                                height: details.height + 16
+                                height: details.height + 2 * details.y
                                 color: entry.outgoing ? window.palette.highlight : window.palette.base
                                 radius: 8
                                 Column {
                                     id: details
                                     x: 12
-                                    y: 8
+                                    y: window.compact ? 5 : 10
                                     width: parent.width - 24
                                     spacing: 4
                                     StatusLabel {
                                         id: body
                                         width: parent.width
                                         text: bubble.entry.body
+                                        font.pixelSize: theme.body
                                     }
                                     StatusLabel {
                                         id: metadata
                                         width: parent.width
                                         text: (bubble.entry.stamp + "  " + bubble.entry.state).trim()
-                                        font.pixelSize: 12
+                                        font.pixelSize: theme.stamp
+                                        color: theme.muted
                                     }
-                                    Button {
+                                    Action {
                                         id: restore
                                         visible: bubble.entry.recover
                                         enabled: !window.chat.draft.length
@@ -280,25 +391,45 @@ ApplicationWindow {
                         }
                     }
                 }
-                Button {
+                Action {
                     Layout.alignment: Qt.AlignHCenter
-                    visible: timeline.incoming
+                    visible: !window.compact && timeline.incoming
                     text: qsTr("New messages")
                     onClicked: timeline.latest()
                 }
                 StatusLabel {
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    color: "#ffc8a8"
+                    Layout.rightMargin: window.keyboardClearance
+                    font.pixelSize: window.compact ? theme.stamp : theme.detail
+                    color: theme.warning
                     text: window.chat.warning.length ? qsTr("Send disabled. %1").arg(window.chat.warning) : ""
                 }
                 RowLayout {
+                    Layout.fillWidth: true
+                    // The launcher's bottom-end toggle stays up even when the IME is hidden.
+                    Layout.rightMargin: window.keyboardClearance
+                    spacing: theme.gap
                     ScrollView {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.min(Math.max(44, editor.implicitHeight), Math.max(44, chatPage.height / 4))
+                        Layout.minimumWidth: 0
+                        Layout.preferredHeight: Math.min(Math.max(theme.touch, editor.implicitHeight),
+                                                         Math.max(theme.touch, chatPage.height / 4))
                         clip: true
+                        contentWidth: availableWidth
+                        background: Rectangle {
+                            color: theme.field
+                            radius: theme.gap
+                            border.width: editor.activeFocus ? 2 : 1
+                            border.color: editor.activeFocus ? theme.accent : theme.outline
+                        }
                         TextArea {
                             id: editor
+                            objectName: "editor"
+                            background: null
+                            padding: 10
+                            font.pixelSize: theme.body
+                            placeholderTextColor: theme.muted
                             placeholderText: qsTr("Message")
                             textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
@@ -306,11 +437,25 @@ ApplicationWindow {
                             onTextChanged: window.chat.edit(text)
                         }
                     }
-                    Button {
+                    Action {
                         text: qsTr("Send")
-                        opacity: enabled ? 1 : 0.5
+                        id: send
+                        objectName: "send"
                         Accessible.description: window.chat.warning
-                        implicitHeight: window.compact ? 44 : 48
+                        implicitHeight: theme.touch
+                        background: Rectangle {
+                            radius: theme.gap
+                            color: send.enabled ? theme.accent : theme.field
+                            opacity: send.down ? 0.75 : 1
+                            border.color: send.activeFocus ? theme.ink : "transparent"
+                        }
+                        contentItem: Label {
+                            text: send.text
+                            font: send.font
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            color: send.enabled ? window.palette.window : theme.muted
+                        }
                         enabled: window.chat.loaded && !window.chat.warning.length
                                  && editor.text.trim().length > 0 && !editor.inputMethodComposing
                         onClicked: {
@@ -324,38 +469,39 @@ ApplicationWindow {
 
         ScrollView {
             id: diagnostics
+            objectName: "diagnostics"
             clip: true
             contentWidth: availableWidth
             ColumnLayout {
                 width: diagnostics.availableWidth
                 spacing: 12
 
-                StatusLabel { text: qsTr("Development profile · Slice 0B") }
-                StatusLabel { text: qsTr("Helper: %1").arg(window.controller.helper) }
-                StatusLabel { text: qsTr("Local IPC: %1").arg(window.controller.ipc) }
-                StatusLabel { text: qsTr("Network: %1").arg(window.controller.network) }
-                StatusLabel { text: qsTr("Protocol: %1").arg(window.controller.protocolVersion) }
-                StatusLabel { text: qsTr("Architecture: %1").arg(window.controller.architecture) }
-                StatusLabel { text: qsTr("Revision: %1").arg(window.controller.revision) }
+                StatusLabel { Layout.fillWidth: true; text: qsTr("Development profile · Slice 0B") }
+                StatusLabel { Layout.fillWidth: true; text: qsTr("Helper: %1").arg(window.controller.helper) }
+                StatusLabel { Layout.fillWidth: true; text: qsTr("Local IPC: %1").arg(window.controller.ipc) }
+                StatusLabel { Layout.fillWidth: true; text: qsTr("Network: %1").arg(window.controller.network) }
+                StatusLabel { Layout.fillWidth: true; text: qsTr("Protocol: %1").arg(window.controller.protocolVersion) }
+                StatusLabel { Layout.fillWidth: true; text: qsTr("Architecture: %1").arg(window.controller.architecture) }
+                StatusLabel { Layout.fillWidth: true; text: qsTr("Revision: %1").arg(window.controller.revision) }
                 StatusLabel {
+                    Layout.fillWidth: true
                     text: qsTr("Contacts: %1").arg(window.controller.contactsCurrent
                         ? window.controller.contactCount : qsTr("Unavailable"))
                 }
                 StatusLabel {
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    color: "#ffc8a8"
+                    color: theme.warning
                     text: window.controller.error
                 }
-                Button {
+                Action {
                     text: qsTr("Retry connection")
-                    implicitHeight: 48
                     enabled: !window.controller.contactsCurrent
                     onClicked: window.controller.connectHelper()
                 }
-                Button {
+                Action {
                     text: qsTr("Close Harbor")
-                    implicitHeight: 48
+                    Layout.bottomMargin: window.keyboardClearance
                     onClicked: window.close()
                 }
             }

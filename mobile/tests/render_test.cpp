@@ -16,10 +16,122 @@ class RenderTest : public QObject {
     }
 
 private slots:
-    void longChat()
+    void initTestCase()
     {
         qmlRegisterUncreatableType<AppController>("Harbor.Mobile", 1, 0, "AppController", "fixture");
         qmlRegisterAnonymousType<Conversation>("Harbor.Mobile", 1);
+    }
+
+    void layout()
+    {
+        AppController app({});
+        auto *contacts = static_cast<ContactModel *>(app.contacts());
+        const QString key(64, 'a');
+        app.chat()->start("self", "instance");
+        contacts->resetSession(true);
+        contacts->receive({{"event","friend.list.begin"},{"generation","1"}});
+        contacts->receive({{"event","friend.info"},{"generation","1"},{"id","0"},{"key",key},
+                           {"name",QString("Long name ").repeated(10)},{"online",true},{"status","online"}});
+        contacts->receive({{"event","friend.list.end"},{"generation","1"}});
+        app.selectContact(0);
+        QList<QJsonObject> writes;
+        Conversation chat([&](const QJsonObject &request) { writes.append(request); return true; });
+        chat.start("self", "instance");
+        chat.contacts({{key,"0"}});
+        chat.open(key);
+        chat.receive({{"event","history"},{"conversation","0"},{"key",key},
+                      {"request",writes.last()["id"]},{"items",QJsonArray{}}});
+        QVERIFY(chat.isLoaded());
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"controller", QVariant::fromValue(&app)},
+                                     {"chat", QVariant::fromValue(&chat)}, {"textScale",1.3}});
+        engine.load(QUrl::fromLocalFile(HARBOR_MAIN_QML));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *send = window->findChild<QQuickItem *>("send");
+        auto *editor = window->findChild<QQuickItem *>("editor");
+        auto *back = window->findChild<QQuickItem *>("back");
+        auto *timeline = window->findChild<QQuickItem *>("timeline");
+        QVERIFY(send && editor && back && timeline);
+        auto rect = [](QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); };
+        auto arrive = [&](int id) {
+            chat.receive({{"event","message"},{"key",key},{"conversation","0"},
+                          {"id",QString::number(id)},{"ts",123},{"dir","in"},
+                          {"text",QString("Message %1 with a longer line that wraps on a narrow screen.").arg(id)}});
+        };
+        for (int id = 1; id <= 10; ++id)
+            arrive(id);
+        for (auto size : {QSize(300,540), QSize(540,160), QSize(320,410)}) {
+            window->resize(size);
+            QVERIFY(!send->isEnabled());
+            chat.edit("First line 🙂\nSecond line\nThird line");
+            QTest::qWait(80);
+            qInfo() << size << rect(back) << rect(timeline) << rect(editor) << rect(send);
+            QVERIFY(send->isEnabled() && send->width() > 0 && timeline->height() > 0);
+            QVERIFY(rect(send).right() <= size.width() - window->property("keyboardClearance").toInt());
+            QVERIFY(rect(send).bottom() <= size.height());
+            QVERIFY(send->width() >= 48 && send->height() >= 48);
+            QVERIFY(editor->width() > 80 && rect(editor).right() <= rect(send).left());
+            QVERIFY(rect(back).top() >= 0 && rect(back).bottom() <= rect(timeline).top());
+            QVERIFY(rect(timeline).bottom() <= rect(send).top());
+            chat.edit("/tmp/clipboard/clipboard-image");
+            QVERIFY(!send->isEnabled());
+            QTest::qWait(60);
+            QVERIFY(rect(send).bottom() <= size.height());
+            chat.edit({});
+        }
+        // A warning leaves just the timestamp at the bottom in compact landscape.
+        window->resize(540, 160);
+        window->requestActivate();
+        chat.edit("/tmp/clipboard/clipboard-image");
+        QTRY_VERIFY(window->isActive() && timeline->height() < 35);
+        const auto beforeRead = writes.size();
+        chat.receive({{"event","unread"},{"key",key},{"conversation","0"},{"count",1}});
+        arrive(11);
+        QTest::qWait(850);
+        QCOMPARE(writes.size(), beforeRead);
+        window->resize(320, 540);
+        chat.edit({});
+        QTRY_COMPARE(writes.size(), beforeRead + 1);
+        QCOMPARE(writes.last()["op"].toString(), "conversation.read");
+        chat.edit("Tap once");
+        const auto before = writes.size();
+        const auto center = rect(send).center().toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, {}, center);
+        QTest::mouseClick(window, Qt::LeftButton, {}, center);
+        QCOMPARE(writes.size(), before + 1);
+        QVERIFY(chat.draft().isEmpty());
+        QTest::qWait(80);
+        timeline->setProperty("following", false);
+        timeline->setProperty("contentY", 650);
+        QVERIFY(QMetaObject::invokeMethod(timeline, "rememberRow"));
+        auto *row = timeline->property("readingRow").value<QQuickItem *>();
+        QVERIFY(row);
+        const auto offset = rect(row).top() - rect(timeline).top();
+        arrive(12);
+        window->resize(660, 200);
+        QTest::qWait(100);
+        QVERIFY(timeline->property("incoming").toBool());
+        QVERIFY(qAbs(rect(row).top() - rect(timeline).top() - offset) <= 1);
+        QVERIFY(QMetaObject::invokeMethod(timeline, "latest"));
+        QTRY_VERIFY(timeline->property("atYEnd").toBool());
+        auto *tabs = window->findChild<QQuickItem *>("tabs");
+        auto *diagnostics = window->findChild<QQuickItem *>("diagnostics");
+        auto *tab = window->findChild<QQuickItem *>("diagnosticsTab");
+        QVERIFY(tabs && diagnostics && tab);
+        window->resize(300, 540);
+        tabs->setProperty("currentIndex", 1);
+        QTRY_VERIFY(diagnostics->isVisible());
+        QTest::qWait(100);
+        auto *label = tab->property("contentItem").value<QQuickItem *>();
+        QVERIFY(label && label->property("contentWidth").toReal() <= label->width());
+        QVERIFY(diagnostics->property("contentWidth").toReal() <= diagnostics->width());
+        tabs->setProperty("currentIndex", 0);
+    }
+
+    void longChat()
+    {
         AppController app({});
         auto *contacts = static_cast<ContactModel *>(app.contacts());
         auto *chat = app.chat();
