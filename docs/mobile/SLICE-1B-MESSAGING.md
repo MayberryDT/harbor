@@ -123,8 +123,9 @@ These observations establish process startup only.
 
 | Manual check | Result |
 | --- | --- |
-| Open the contact, presence, recent history and Back | Awaiting observation |
-| Pixel to desktop, desktop to Pixel and actual receipt states | Untested |
+| Open the contact, presence, recent history and Back | Passed by user observation on the Pixel mirror |
+| Pixel to desktop | Arrival confirmed. Pixel showed **Delivered**. Exact count and other states unconfirmed. |
+| Desktop to Pixel | Live arrival confirmed. Desktop CLI showed a read checkmark with the chat open. |
 | Unicode paste, multiline wrapping and keyboard visibility in both orientations | Untested |
 | Older-message scroll position, live arrival indicator and touch navigation | Untested |
 | Read suppression in Diagnostics, background and other chats | Untested |
