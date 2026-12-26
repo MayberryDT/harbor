@@ -48,6 +48,11 @@ ApplicationWindow {
         TabButton { text: qsTr("Diagnostics"); implicitHeight: 48 }
     }
 
+    component MessageBubble: Rectangle {
+        required property int index
+        required property var entry
+    }
+
     component StatusLabel: Label {
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
@@ -199,7 +204,7 @@ ApplicationWindow {
                             const ids = []
                             const top = timeline.contentY
                             for (let i = 0; i < bubbles.count; ++i) {
-                                const item = bubbles.itemAt(i)
+                                const item = bubbles.itemAt(i) as MessageBubble
                                 if (!item || !item.visible || item.height <= 0)
                                     continue
                                 const overlap = Math.min(top + timeline.height, item.y + item.height)
@@ -233,10 +238,8 @@ ApplicationWindow {
                         Repeater {
                             id: bubbles
                             model: window.chat
-                            delegate: Rectangle {
+                            delegate: MessageBubble {
                                 id: bubble
-                                required property int index
-                                required property var entry
                                 width: Math.min(messages.width * 0.9, Math.max(body.implicitWidth,
                                                 metadata.implicitWidth, restore.visible ? restore.implicitWidth : 0) + 24)
                                 x: entry.outgoing ? messages.width - width : 0
