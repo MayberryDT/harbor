@@ -151,7 +151,7 @@ bool HarborClient::stillVerified() const
 bool HarborClient::send(const QJsonObject &request)
 {
     const QByteArray bytes = QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n';
-    return socket.state() == QLocalSocket::ConnectedState && socket.write(bytes) == bytes.size();
+    return bytes.size() <= Protocol::MaxRequest && socket.state() == QLocalSocket::ConnectedState && socket.write(bytes) == bytes.size();
 }
 
 bool HarborClient::requestShutdown(const QString &request)
@@ -220,4 +220,11 @@ void HarborClient::fail(Failure kind)
         close();
         emit failed(kind);
     });
+}
+
+bool HarborClient::chatRequest(const QJsonObject &request)
+{
+    const QString op = request.value("op").toString();
+    return (op == "history" || op == "msg.send" || op == "conversation.read")
+        && verified && stillVerified() && send(request);
 }

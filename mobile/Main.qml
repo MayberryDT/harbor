@@ -7,6 +7,7 @@ import Harbor.Mobile
 ApplicationWindow {
     id: window
     required property AppController controller
+    readonly property var chat: controller.chat
     readonly property color foregroundColor: "#e3e8ed"
     readonly property color controlColor: "#20262d"
     width: 400
@@ -51,16 +52,16 @@ ApplicationWindow {
 
     StackLayout {
         anchors.fill: parent
-        anchors.margins: 12
+        anchors.margins: 8
+        anchors.bottomMargin: InputMethod.visible && InputMethod.keyboardRectangle.height > 0
+            ? Math.max(8, window.height - InputMethod.keyboardRectangle.y) : 8
         currentIndex: tabs.currentIndex
 
-        GridLayout {
-            columns: width >= 580 && window.controller.selectedName.length > 0 ? 2 : 1
-            rowSpacing: 10
-            columnSpacing: 12
+        ColumnLayout {
 
             ListView {
                 id: contacts
+                visible: window.controller.selectedName.length === 0
                 Layout.fillHeight: true
                 Layout.fillWidth: true
                 Layout.minimumHeight: 100
@@ -72,6 +73,7 @@ ApplicationWindow {
                     required property int index
                     required property string contactName
                     required property string presence
+                    required property int unread
                     width: ListView.view.width
                     height: 54
                     text: contactName
@@ -84,6 +86,10 @@ ApplicationWindow {
                             text: contact.contactName
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
+                        }
+                        StatusLabel {
+                            visible: contact.unread > 0
+                            text: qsTr("%1 unread").arg(contact.unread)
                         }
                         Label {
                             text: contact.presence
@@ -105,22 +111,175 @@ ApplicationWindow {
                 }
             }
 
-            Frame {
+            ColumnLayout {
+                id: chatPage
                 Layout.fillWidth: true
-                Layout.preferredWidth: 250
+                Layout.fillHeight: true
                 visible: window.controller.selectedName.length > 0
-                contentItem: RowLayout {
+                spacing: 4
+
+                RowLayout {
+                    Button {
+                        text: qsTr("Back")
+                        implicitHeight: 44
+                        onClicked: window.controller.selectContact(-1)
+                    }
                     StatusLabel {
                         Layout.fillWidth: true
-                        text: window.controller.selectedName + " · "
-                              + window.controller.selectedPresence
-                        maximumLineCount: 2
+                        text: window.controller.selectedName + " · " + window.controller.selectedPresence
+                        maximumLineCount: 1
                         elide: Text.ElideRight
                     }
                     Button {
-                        text: qsTr("Close")
+                        visible: window.chat.failed
+                        text: qsTr("Retry")
+                        onClicked: window.chat.reload()
+                    }
+                }
+
+                Flickable {
+                    id: timeline
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    contentWidth: width
+                    contentHeight: messages.height
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    property bool following: true
+                    property bool incoming: false
+                    function latest(): void {
+                        following = true
+                        incoming = false
+                        contentY = Math.max(0, contentHeight - height)
+                    }
+                    function follow(): void {
+                        if (following && !moving)
+                            latest()
+                    }
+                    onMovementStarted: following = false
+                    onMovementEnded: {
+                        following = atYEnd
+                        if (following)
+                            incoming = false
+                    }
+                    onHeightChanged: Qt.callLater(follow)
+                    onContentHeightChanged: Qt.callLater(follow)
+                    Connections {
+                        target: window.chat
+                        function onArrived() { timeline.incoming = !timeline.following }
+                        function onOpened() {
+                            timeline.cancelFlick()
+                            timeline.latest()
+                            InputMethod.reset()
+                            editor.focus = false
+                        }
+                        function onDraftChanged() {
+                            if (editor.text !== window.chat.draft)
+                                editor.text = window.chat.draft
+                        }
+                    }
+                    Timer {
+                        interval: 400
+                        repeat: true
+                        running: window.active && window.visible && tabs.currentIndex === 0
+                                 && chatPage.visible && timeline.height > 0
+                        onTriggered: window.chat.read(running, timeline.atYEnd && !timeline.moving)
+                    }
+                    Column {
+                        id: messages
+                        width: timeline.width
+                        spacing: 6
+                        StatusLabel {
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            text: window.chat.status
+                        }
+                        Button {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            visible: window.chat.earlier
+                            text: qsTr("Show earlier messages")
+                            onClicked: {
+                                const distance = timeline.contentHeight - timeline.contentY
+                                timeline.following = false
+                                window.chat.more()
+                                Qt.callLater(() => timeline.contentY = timeline.contentHeight - distance)
+                            }
+                        }
+                        Repeater {
+                            model: window.chat.messages
+                            delegate: Rectangle {
+                                id: bubble
+                                required property var modelData
+                                width: Math.min(messages.width * 0.9, Math.max(body.implicitWidth,
+                                                metadata.implicitWidth, restore.visible ? restore.implicitWidth : 0) + 24)
+                                x: modelData.outgoing ? messages.width - width : 0
+                                height: details.height + 16
+                                color: modelData.outgoing ? window.palette.highlight : window.palette.base
+                                radius: 8
+                                Column {
+                                    id: details
+                                    x: 12
+                                    y: 8
+                                    width: parent.width - 24
+                                    spacing: 4
+                                    StatusLabel {
+                                        id: body
+                                        width: parent.width
+                                        text: bubble.modelData.body
+                                    }
+                                    StatusLabel {
+                                        id: metadata
+                                        width: parent.width
+                                        text: (bubble.modelData.stamp + "  " + bubble.modelData.state).trim()
+                                        font.pixelSize: 12
+                                    }
+                                    Button {
+                                        id: restore
+                                        visible: bubble.modelData.recover
+                                        enabled: !window.chat.draft.length
+                                        text: qsTr("Copy to draft")
+                                        onClicked: window.chat.edit(bubble.modelData.body)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Button {
+                    Layout.alignment: Qt.AlignHCenter
+                    visible: timeline.incoming
+                    text: qsTr("New messages")
+                    onClicked: timeline.latest()
+                }
+                StatusLabel {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: window.chat.warning
+                }
+                RowLayout {
+                    ScrollView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(Math.max(44, editor.implicitHeight), Math.max(44, chatPage.height / 4))
+                        clip: true
+                        TextArea {
+                            id: editor
+                            placeholderText: qsTr("Message")
+                            textFormat: TextEdit.PlainText
+                            wrapMode: TextEdit.Wrap
+                            selectByMouse: true
+                            onTextChanged: window.chat.edit(text)
+                        }
+                    }
+                    Button {
+                        text: qsTr("Send")
                         implicitHeight: 48
-                        onClicked: window.controller.selectContact(-1)
+                        enabled: window.chat.loaded && !window.chat.warning.length
+                                 && editor.text.trim().length > 0 && !editor.inputMethodComposing
+                        onClicked: {
+                            window.chat.submit()
+                            Qt.callLater(timeline.latest)
+                        }
                     }
                 }
             }

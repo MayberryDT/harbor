@@ -1,3 +1,4 @@
+#include "appcontroller.h"
 #include "harborclient.h"
 #include "helpermanager.h"
 
@@ -48,6 +49,7 @@ private slots:
         QSignalSpy connections(&server, &QLocalServer::newConnection);
         HelperManager manager(profile);
         QSignalSpy ready(&manager, &HelperManager::ready);
+        QVERIFY(!manager.chatRequest({{"op", "history"}}));
         manager.start();
         QTRY_COMPARE(connections.size(), 1);
         auto *delayed = server.nextPendingConnection();
@@ -88,6 +90,72 @@ private slots:
         QTRY_VERIFY(reconnected->canReadLine());
         reply(reconnected);
         QTRY_COMPARE(ready.size(), 2);
+        const QJsonObject history{{"op", "history"}, {"key", QString(64, 'a')},
+                                  {"conversation", "0"}, {"id", "test"}, {"limit", 50}};
+        QVERIFY(manager.chatRequest(history));
+        QTRY_VERIFY(reconnected->canReadLine());
+        reconnected->readLine(); // identity.ready
+        QTRY_VERIFY(reconnected->canReadLine());
+        QCOMPARE(QJsonDocument::fromJson(reconnected->readLine()).object(), history);
+    }
+
+    void restoresDraftOnlyAfterVerifiedMapping()
+    {
+        QTemporaryDir root("/tmp/harbor-mobile-controller-XXXXXX");
+        QVERIFY(root.isValid());
+        const DevelopmentProfile profile{root.filePath("home"), root.filePath("state"),
+                                         root.filePath("runtime"), {}};
+        for (const auto &path : {profile.home, profile.state, profile.runtime})
+            QVERIFY(QDir().mkdir(path) && chmod(QFile::encodeName(path).constData(), 0700) == 0);
+        QLocalServer server;
+        QVERIFY(server.listen(profile.state + "/omaq.sock"));
+        QVERIFY(chmod(QFile::encodeName(server.fullServerName()).constData(), 0600) == 0);
+        QVERIFY(writeMarker(profile.state));
+        AppController app(profile);
+        app.connectHelper();
+        const QString key(64, 'b');
+        QString previous;
+        for (int cycle = 0; cycle < 2; ++cycle) {
+            QTRY_VERIFY(server.hasPendingConnections());
+            auto *peer = server.nextPendingConnection();
+            QTRY_VERIFY(peer->canReadLine());
+            const auto status = QJsonDocument::fromJson(peer->readLine()).object();
+            auto publish = [peer](const QJsonObject &event) {
+                peer->write(QJsonDocument(event).toJson(QJsonDocument::Compact) + '\n');
+            };
+            publish({{"event", "snapshot"}, {"instance", Instance}, {"protocol", 17},
+                     {"request", status.value("id")}, {"online", true}, {"addr", QString(76, 'c')}});
+            QTRY_VERIFY(app.connected());
+            QVERIFY(app.chat()->draft().isEmpty());
+            const auto id = QString::number(cycle);
+            publish({{"event", "friend.list.begin"}, {"generation", "1"}});
+            publish({{"event", "friend.info"}, {"generation", "1"}, {"id", id}, {"key", key},
+                     {"name", "Test"}, {"status", "online"}, {"online", true}});
+            publish({{"event", "friend.list.end"}, {"generation", "1"}});
+            QTRY_COMPARE(app.contactCount(), 1);
+            if (!cycle)
+                app.selectContact(0);
+            QTRY_VERIFY(peer->canReadLine());
+            peer->readLine(); // identity.ready
+            QTRY_VERIFY(peer->canReadLine());
+            const auto request = QJsonDocument::fromJson(peer->readLine()).object();
+            QCOMPARE(request.value("op").toString(), "history");
+            QCOMPARE(request.value("key").toString(), key);
+            QCOMPARE(request.value("conversation").toString(), id);
+            QVERIFY(request.value("id").toString() != previous);
+            previous = request.value("id").toString();
+            if (!cycle) {
+                app.chat()->edit("draft");
+                peer->disconnectFromServer();
+                QTRY_VERIFY(!app.connected());
+                QVERIFY(app.chat()->draft().isEmpty());
+            } else {
+                QCOMPARE(app.chat()->draft(), "draft");
+                publish({{"event", "snapshot"}, {"instance", Instance}, {"locked", true}});
+                QTRY_COMPARE(app.contactCount(), 0);
+                QVERIFY(app.chat()->draft().isEmpty());
+            }
+        }
     }
 
     void rejectsUnsafeSocket()

@@ -29,6 +29,7 @@ public:
     bool authenticated() const { return verified; }
     HelperMarker marker() const { return peer; }
     bool stillVerified() const;
+    bool chatRequest(const QJsonObject &request);
     bool requestShutdown(const QString &request);
     static QString token(const QString &prefix);
 

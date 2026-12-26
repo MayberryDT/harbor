@@ -34,6 +34,8 @@ QVariant ContactModel::data(const QModelIndex &index, int role) const
     const auto &row = rows[index.row()];
     if (role == NameRole)
         return row.name;
+    if (role == UnreadRole)
+        return row.unread;
     if (role == PresenceRole)
         return row.presence;
     return {};
@@ -41,7 +43,7 @@ QVariant ContactModel::data(const QModelIndex &index, int role) const
 
 QHash<int, QByteArray> ContactModel::roleNames() const
 {
-    return {{NameRole, "contactName"}, {PresenceRole, "presence"}};
+    return {{NameRole, "contactName"}, {PresenceRole, "presence"}, {UnreadRole, "unread"}};
 }
 
 const ContactModel::Contact *ContactModel::selected() const
@@ -73,6 +75,10 @@ void ContactModel::select(int row)
 
 void ContactModel::replace(QList<Contact> next, bool valid)
 {
+    for (auto &contact : next)
+        for (const auto &old : std::as_const(rows))
+            if (old.key == contact.key)
+                contact.unread = old.unread;
     beginResetModel();
     rows = std::move(next);
     complete = valid;
@@ -146,4 +152,31 @@ void ContactModel::receive(const QJsonObject &event)
         return;
     }
     pending.append({id, key, displayName(name.toString(), id), presence});
+}
+
+QHash<QString, QString> ContactModel::mappings() const
+{
+    QHash<QString, QString> result;
+    for (const auto &row : rows)
+        result.insert(row.key, QString::number(row.id));
+    return result;
+}
+
+void ContactModel::setUnread(const QString &key, int count)
+{
+    for (int i = 0; i < rows.size(); ++i) {
+        if (rows[i].key == key) {
+            rows[i].unread = count;
+            emit dataChanged(index(i), index(i), {UnreadRole});
+            return;
+        }
+    }
+}
+
+int ContactModel::rowFor(const QString &key) const
+{
+    for (int i = 0; i < rows.size(); ++i)
+        if (rows[i].key == key)
+            return i;
+    return -1;
 }

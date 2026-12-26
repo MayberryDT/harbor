@@ -1,11 +1,22 @@
 #include "appcontroller.h"
 
 #include <QSysInfo>
+#include <QRegularExpression>
 
 AppController::AppController(DevelopmentProfile profile)
-    : manager(std::move(profile)), helperText(tr("Checking")),
+    : manager(std::move(profile)),
+      conversation([this](const QJsonObject &request) { return manager.chatRequest(request); }),
+      helperText(tr("Checking")),
       ipcText(tr("Disconnected")), networkText(tr("Unknown"))
 {
+    connect(&conversation, &Conversation::opened, &model, &ContactModel::selectKey);
+    connect(&conversation, &Conversation::unreadChanged, &model, &ContactModel::setUnread);
+    connect(&model, &ContactModel::modelReset, this, [this] {
+        if (model.current())
+            conversation.contacts(model.mappings());
+        else
+            conversation.disconnectSession();
+    });
     connect(&model, &ContactModel::changed, this, &AppController::changed);
     connect(&manager, &HelperManager::statusChanged, this,
             [this](const QString &helper, const QString &ipc, const QString &error) {
@@ -16,6 +27,7 @@ AppController::AppController(DevelopmentProfile profile)
         version = 0;
         hasNetwork = false;
         networkText = tr("Unknown");
+        conversation.disconnectSession();
         model.resetSession(false);
         emit changed();
     });
@@ -67,11 +79,15 @@ void AppController::setNetwork(const QJsonObject &snapshot)
 {
     const bool locked = snapshot.value("locked").toBool();
     const auto online = snapshot.value("online");
-    hasNetwork = !locked && online.isBool();
+    static const QRegularExpression address(R"(\A[0-9a-fA-F]{76}\z)");
+    const auto addr = snapshot.value("addr").toString();
+    hasNetwork = !locked && online.isBool() && address.match(addr).hasMatch();
+
     networkText = locked ? tr("Identity locked")
                          : !hasNetwork ? tr("Unavailable")
                                        : online.toBool() ? tr("Online") : tr("Connecting");
     model.resetSession(hasNetwork);
+    conversation.start(hasNetwork ? addr.left(64).toLower() : QString(), instance);
 }
 
 void AppController::receive(const QJsonObject &event)
@@ -83,6 +99,8 @@ void AppController::receive(const QJsonObject &event)
     } else if (type == "identity") {
         const auto operation = event.value("op").toString();
         if (operation == "import" || operation == "recovered" || operation == "unlock") {
+            hasNetwork = false;
+            conversation.start({}, {});
             model.resetSession(false);
             manager.refresh();
         }
@@ -96,10 +114,13 @@ void AppController::receive(const QJsonObject &event)
         const auto code = event.value("code").toString();
         if (code == "direct_state_migration_failed" || code == "identity_primary_uncertain"
             || code == "runtime_marker_failed") {
+            conversation.disconnectSession();
+            model.resetSession(false);
             errorText = tr("The helper reported a profile or runtime error.");
             emit changed();
         }
     } else {
         model.receive(event);
+        conversation.receive(event);
     }
 }
