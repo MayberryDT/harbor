@@ -72,9 +72,10 @@ The lifecycle review confirmed that the mobile startup lock serializes mobile
 launch attempts, the shared exit mutex guards CLI registration against the
 mobile close decision, and an existing helper is left to its owner. The
 mobile client leaves stale runtime artifacts in place and bounds its reconnect
-attempts. The real-helper suite covers clean ownership and shutdown. It does
-not simulate simultaneous cold starts, interrupted shutdown, or stale runtime
-artifacts on the physical device.
+attempts. The initial real-helper suite covered clean ownership and shutdown.
+The 26 December follow-up below adds automated cold-start checks. Interrupted
+shutdown after the request and stale runtime artifacts remain outside the
+physical acceptance checks.
 
 ## Physical acceptance
 
@@ -118,9 +119,44 @@ socket before and after the physical close/reopen check. Those samples support
 continuity with an existing helper. Mobile-owned helper shutdown remains
 covered by the automated real-helper test.
 
+## Independent lifecycle review follow-up
+
+On 26 December 2026, the Pixel 6 exercised the changes in
+`f8bf4b1321c7b9c5c4fbb7f039053248bf613369` for the
+[independent review](https://github.com/MayberryDT/harbor/pull/19#issuecomment-8083455327).
+The new automated tests used freshly created private profiles with Qt 6.12.1
+and the repository's Tox and Signal-enabled helper. The 24 December physical
+acceptance run used the saved disposable profile.
+
+| Regression | Result |
+| --- | --- |
+| Close during cold startup | At the reviewed head `3d8cd30`, the close signal arrived while a gated launcher was still waiting to `exec` the real helper. With the fix, Close waits for the existing bounded verification attempt. Releasing the gate lets the manager authenticate the helper, record ownership, request guarded shutdown, and close after the correlated reply. The private socket disappeared and the Tox save remained. |
+| Startup verification expires during Close | With the launcher held at the gate, the retry budget expired and the close result reported that the helper could not be verified and might still be running. The app writes this note to its launch output. The fixture had no helper socket or protocol marker. |
+| Repeated Retry during an IPC handshake | At `3d8cd30`, repeated requests opened eight sockets in 150 ms. With the fix, the delayed handshake retained its original three-second deadline and one socket while requests continued. After timeout, the next attempt authenticated. A subsequent disconnect also recovered with a new handshake. |
+| Overlapping mobile cold starts | Two separate mobile manager processes started against one fresh disposable profile while the initial launch was gated. The launch wrapper ran once, both managers authenticated the same real helper instance, and the owner completed guarded shutdown after the other manager closed. |
+
+If the helper starts after the bounded close wait expires, the app can reopen
+the same profile and attach once the helper authenticates. Closing an adopted
+helper leaves it to its owner. If a late helper has no recorded owner and a
+fresh start is needed, close the clients and end the Omalauncher Linux session
+through the launcher UI. On return, use `python docs/mobile/profile-status.py`
+to check for a running helper and a reachable socket before reopening the
+disposable profile with the normal CLI startup path. Leave the profile and
+IPC files in place. This recovery path
+was documented for a launch beyond the retry budget. The expiry test withheld
+the real helper for the entire wait.
+
+The ARM64 Qt build, all four CTest targets, `harbor-mobile_qmllint`, helper
+hardening, `make arch`, `python -I tests/cli_arch_test.py`,
+`python tests/cli-pty.py`, `python -m unittest discover -s tests -p '*test.py'`
+(163 tests), and `sh tests/no-signal-build.sh` passed. Halla could not be reached
+because its hostname did not resolve from the Pixel. The conventional Linux
+shared sanitizer and desktop CLI runs remain pending. The earlier Pixel
+ASan initialization limit still applies.
+
 ## Scope and outstanding verification
 
-The migration changes these verification notes and the Slice 1A cross-reference. The physical acceptance follow-up also corrects the standalone app's palette bindings. The OnePlus results remain in [Slice 1A](SLICE-1A-FOUNDATION.md). The Pixel 6 physical acceptance checks are complete. Production acceptance still requires resolving the proot hard-link UID translation issue, independently reviewing the friend-map code, and obtaining a supported-host sanitizer run and reliable storage fault injection.
+The migration changes these verification notes and the Slice 1A cross-reference. The follow-ups correct the standalone app's palette bindings and its startup and close handling. The OnePlus results remain in [Slice 1A](SLICE-1A-FOUNDATION.md). The Pixel 6 physical acceptance checks are complete. Production acceptance still requires resolving the proot hard-link UID translation issue, independently reviewing the friend-map code, and obtaining a supported-host sanitizer run and reliable storage fault injection.
 
 The default Git object writer on this checkout left a dangling object link
 under proot. Rewriting the affected staged blobs with
