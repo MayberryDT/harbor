@@ -142,13 +142,18 @@ void Conversation::edit(const QString &text)
 
 QString Conversation::warning() const
 {
-    return validText(draft()) ? QString() : tr("Use up to 65,536 UTF-8 bytes and remove control characters.");
+    const auto text = draft();
+    // Omalauncher can insert a temporary file path for a keyboard image.
+    // Never open it or pass it to the helper as message text.
+    if (text.contains("/tmp/clipboard/clipboard-", Qt::CaseInsensitive))
+        return tr("Remove the clipboard path. Use a text emoji instead.");
+    return validText(text) ? QString() : tr("Use up to 65,536 UTF-8 bytes and remove control characters.");
 }
 
 void Conversation::submit()
 {
     const auto text = draft();
-    if (!loaded || text.trimmed().isEmpty() || !validText(text))
+    if (!loaded || text.trimmed().isEmpty() || !warning().isEmpty())
         return;
     auto &thread = threads[active];
     auto request = command("msg.send");

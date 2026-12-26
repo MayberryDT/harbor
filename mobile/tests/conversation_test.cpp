@@ -124,6 +124,23 @@ private slots:
         QCOMPARE(state(), "Failed");
         QVERIFY(chat.messages().first().toMap()["recover"].toBool());
     }
+    void keyboardImagePath() {
+        chat.receive(history());
+        const auto before = writes.size();
+        for (const QString &path : {QString("/tmp/clipboard/clipboard-fixture.png"),
+                                    QString("text\nfile:///tmp/clipboard/clipboard-fixture.webp")}) {
+            chat.edit(path);
+            QVERIFY(!chat.warning().isEmpty());
+            chat.submit();
+            QCOMPARE(chat.draft(), path);
+            QCOMPARE(writes.size(), before);
+        }
+        const auto emoji = QString::fromUtf8("👩🏽‍🚀");
+        chat.edit(emoji);
+        QVERIFY(chat.warning().isEmpty());
+        chat.submit();
+        QCOMPARE(writes.last()["text"].toString(), emoji);
+    }
     void sending() {
         chat.receive(history());
         const QString body = QString::fromUtf8("😀").repeated(16384);
