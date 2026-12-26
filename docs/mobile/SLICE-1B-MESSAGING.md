@@ -279,8 +279,8 @@ desktop environment limitations above remain separate from these results.
 
 ### Follow-up mirror checks
 
-Pending on the new build. The prior paired-device results above predate
-this change. Check the desktop receipt while older unread rows are hidden,
-after exposing the unread range and returning to the latest message,
-and while jumping from older messages to a live arrival. The 51+ cases
-belong to the disposable fixtures.
+On the paired Pixel running `aba373f`, the user confirmed that the desktop
+double arrows remained dim after opening the chat at the bottom with
+16 unread incoming messages. The first unread row was outside the initial
+15-row display. The desktop peer therefore still showed Delivered.
+The 51+ cases were tested only with disposable fixtures.
