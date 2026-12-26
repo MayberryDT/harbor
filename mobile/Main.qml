@@ -258,7 +258,8 @@ ApplicationWindow {
                 StatusLabel {
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    text: window.chat.warning
+                    color: "#ffc8a8"
+                    text: window.chat.warning.length ? qsTr("Send disabled. %1").arg(window.chat.warning) : ""
                 }
                 RowLayout {
                     ScrollView {
@@ -276,6 +277,8 @@ ApplicationWindow {
                     }
                     Button {
                         text: qsTr("Send")
+                        opacity: enabled ? 1 : 0.5
+                        Accessible.description: window.chat.warning
                         implicitHeight: window.compact ? 44 : 48
                         enabled: window.chat.loaded && !window.chat.warning.length
                                  && editor.text.trim().length > 0 && !editor.inputMethodComposing
