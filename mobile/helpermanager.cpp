@@ -80,7 +80,7 @@ HelperManager::HelperManager(DevelopmentProfile selected, QObject *parent)
 {
     timer.setSingleShot(true);
     connect(&timer, &QTimer::timeout, this, [this] {
-        if (stopping)
+        if (phase == Phase::Closing)
             finish(tr("Helper shutdown was not confirmed."));
         else
             client.connectTo(profile.state, launchedPid, launchNonce);
@@ -139,30 +139,31 @@ void HelperManager::releasePresence()
 
 void HelperManager::start()
 {
-    if (stopping || client.authenticated() || timer.isActive())
+    if (phase != Phase::Idle || client.authenticated())
         return;
     if (!registerPresence()) {
         emit statusChanged(tr("Unavailable"), tr("Disconnected"),
                            tr("The development profile or its client lock is unavailable."));
         return;
     }
-    timer.stop();
+    phase = Phase::Connecting;
     retries = 0;
     startedInCycle = false;
-    emit statusChanged(tr("Checking"), tr("Connecting"), {});
     client.connectTo(profile.state, launchedPid, launchNonce);
+    emit statusChanged(tr("Checking"), tr("Connecting"), {});
 }
 
 void HelperManager::refresh()
 {
-    if (stopping)
+    if (phase != Phase::Idle)
         return;
     // Leave the current socket event before reopening it.
     QTimer::singleShot(0, this, [this] {
-        if (stopping || !client.authenticated())
+        if (phase != Phase::Idle || !client.authenticated())
             return;
-        emit statusChanged(tr("Checking"), tr("Connecting"), {});
+        phase = Phase::Connecting;
         client.connectTo(profile.state, launchedPid, launchNonce);
+        emit statusChanged(tr("Checking"), tr("Connecting"), {});
     });
 }
 
@@ -219,7 +220,7 @@ void HelperManager::onReady(const QJsonObject &snapshot)
     retries = 0;
     startedInCycle = false;
     const auto marker = client.marker();
-    const bool ours = marker.pid == launchedPid;
+    const bool ours = marker.pid == launchedPid && !launchNonce.isEmpty() && marker.nonce == launchNonce;
     if (ours && client.stillVerified()) {
         QSaveFile started(presenceDir + "/started");
         const auto proof = startedProof(marker);
@@ -228,6 +229,11 @@ void HelperManager::onReady(const QJsonObject &snapshot)
             && started.write(proof) == proof.size())
             started.commit();
     }
+    if (phase == Phase::ClosingStartup) {
+        shutdownVerifiedHelper();
+        return;
+    }
+    phase = Phase::Idle;
     emit statusChanged(ours ? tr("Started by this app") : tr("Existing helper"),
                        tr("Connected"), {});
     emit ready(snapshot);
@@ -235,12 +241,31 @@ void HelperManager::onReady(const QJsonObject &snapshot)
 
 void HelperManager::onFailure(HarborClient::Failure kind)
 {
-    if (stopping) {
+    if (phase == Phase::Closing) {
         finish(tr("Helper shutdown was not confirmed."));
         return;
     }
 
-    if (kind == HarborClient::Failure::Unavailable && launchIfAbsent())
+    const bool closingStartup = phase == Phase::ClosingStartup;
+    const bool retry = (kind == HarborClient::Failure::Unavailable || kind == HarborClient::Failure::Unsafe)
+        && retries < 7;
+    const bool launching = retry && !closingStartup && kind == HarborClient::Failure::Unavailable
+        && launchIfAbsent();
+    // The socket may appear a moment before the helper writes its marker.
+    if (retry) {
+        timer.start(qMin(200 << retries, 2000));
+        ++retries;
+    } else {
+        closeFd(startupFd);
+    }
+
+    if (closingStartup) {
+        if (!retry)
+            finish(tr("The helper could not be verified before close and may still be running."));
+        return;
+    }
+    phase = retry ? Phase::Connecting : Phase::Idle;
+    if (launching)
         emit statusChanged(tr("Starting"), tr("Connecting"), {});
     else {
         QString error;
@@ -252,27 +277,29 @@ void HelperManager::onFailure(HarborClient::Failure kind)
         }
         emit statusChanged(tr("Unavailable"), tr("Disconnected"), error);
     }
-    // The socket may appear a moment before the helper writes its marker.
-    if ((kind == HarborClient::Failure::Unavailable || kind == HarborClient::Failure::Unsafe)
-        && retries < 7) {
-        timer.start(qMin(200 << retries, 2000));
-        ++retries;
-    } else {
-        closeFd(startupFd);
-    }
 }
 
 void HelperManager::shutdown()
 {
-    if (stopping)
+    if (phase == Phase::ClosingStartup || phase == Phase::Closing || phase == Phase::Closed)
         return;
-    stopping = true;
+    if (phase == Phase::Connecting && launchedPid > 0 && !client.authenticated()) {
+        // Keep the existing bounded attempt and startup lock until ownership can be verified.
+        phase = Phase::ClosingStartup;
+        return;
+    }
+    shutdownVerifiedHelper();
+}
+
+void HelperManager::shutdownVerifiedHelper()
+{
+    phase = Phase::Closing;
     timer.stop();
-    closeFd(startupFd);
     const auto marker = client.marker();
     if (!client.authenticated() || marker.pid != launchedPid || launchNonce.isEmpty()
         || marker.nonce != launchNonce || !client.stillVerified()) {
-        finish({});
+        finish(launchedPid > 0 ? tr("The helper could not be verified before close and may still be running.")
+                               : QString());
         return;
     }
 
@@ -303,7 +330,7 @@ void HelperManager::shutdown()
 
 void HelperManager::receive(const QJsonObject &event)
 {
-    if (!stopping) {
+    if (phase != Phase::Closing && phase != Phase::ClosingStartup) {
         emit eventReceived(event);
         return;
     }
@@ -322,9 +349,11 @@ void HelperManager::receive(const QJsonObject &event)
 
 void HelperManager::finish(const QString &note)
 {
+    phase = Phase::Closed;
     timer.stop();
     client.close();
     releasePresence();
+    closeFd(startupFd);
     closeFd(exitFd);
     emit closingFinished(note);
 }

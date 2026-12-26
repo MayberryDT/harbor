@@ -25,11 +25,14 @@ signals:
     void closingFinished(const QString &note);
 
 private:
+    enum class Phase { Idle, Connecting, ClosingStartup, Closing, Closed };
+
     bool registerPresence();
     bool launchIfAbsent();
     void onReady(const QJsonObject &snapshot);
     void onFailure(HarborClient::Failure kind);
     void receive(const QJsonObject &event);
+    void shutdownVerifiedHelper();
     void finish(const QString &note);
     void releasePresence();
     int presenceLock(const QString &name) const;
@@ -46,6 +49,6 @@ private:
     int exitFd = -1;
     qint64 launchedPid = 0;
     int retries = 0;
-    bool stopping = false;
+    Phase phase = Phase::Idle;
     bool startedInCycle = false;
 };
