@@ -136,6 +136,20 @@ exit 1
         QTRY_COMPARE(adoptedReady.size(), 1);
         QCOMPARE(adoptedReady.first().first().toJsonObject().value("instance"),
                  snapshot.value("instance"));
+        QSet<QString> rejected;
+        connect(&adopted, &HarborClient::eventReceived, this, [&](const QJsonObject &event) {
+            if (event.value("conversation") == "0" && event.value("request") == "fixture")
+                rejected.insert(event.value("event").toString());
+        });
+        // The fresh profile has no friend zero. No operation may bind by number alone.
+        for (const QString op : {"history", "msg.send"}) {
+            QJsonObject request{{"op", op}, {"conversation", "0"}, {"key", QString(64, 'a')},
+                                {"id", "fixture"}};
+            if (op == "msg.send")
+                request.insert("text", "fixture");
+            QVERIFY(adopted.chatRequest(request));
+        }
+        QTRY_VERIFY(rejected.contains("history.failed") && rejected.contains("message.failed"));
         adopted.close();
         QVERIFY(QFile::exists(profile.state + "/omaq.sock"));
 

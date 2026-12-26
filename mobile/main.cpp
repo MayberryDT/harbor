@@ -14,7 +14,7 @@ int main(int argc, char **argv)
     QQuickStyle::setStyle("Basic");
 
     QCommandLineParser parser;
-    parser.setApplicationDescription("Harbor Mobile Slice 1A development client");
+    parser.setApplicationDescription("Harbor Mobile Slice 1B development client");
     parser.addHelpOption();
     const QCommandLineOption profileOption("dev-profile", "Select the disposable slice0b profile.", "name");
     const QCommandLineOption helperOption("helper", "Absolute path to the built Harbor helper.", "path");

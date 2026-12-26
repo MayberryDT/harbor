@@ -1,8 +1,8 @@
 # Harbor Mobile architecture
 
-Slice 1A is a standalone Qt 6 presentation adapter for the existing Harbor C
-helper. The app displays direct contacts and presence, and has a separate
-diagnostics screen. The helper continues to own identity, transport, Signal
+Harbor Mobile is a standalone Qt 6 presentation adapter for the existing Harbor C
+helper. The app displays direct contacts, presence, recent messages and a
+separate diagnostics screen. The helper continues to own identity, transport, Signal
 sessions, permissions, persistence, and the authority to stop safely. This
 slice makes no changes to the helper or desktop plugin.
 
@@ -23,7 +23,10 @@ slice makes no changes to the helper or desktop plugin.
   stages one bounded generation at a time, and publishes it at its matching
   end event. Invalid data and disconnection invalidate the projection.
   Selection refers to the stable public key internally. The QML delegate
-  receives display name and presence only and renders plain text.
+  receives display name, presence and unread count and renders plain text.
+- `mobile/conversation.*` projects keyed direct events and correlates history
+  and outgoing requests. Drafts and unresolved sends live in process memory.
+  See [Slice 1B](SLICE-1B-MESSAGING.md) for receipt and reconnect behavior.
 - `mobile/appcontroller.*` projects connection and contact state into
   `mobile/Main.qml`. Diagnostics distinguish local IPC from the helper's Tox
   network state. Private profile paths, peer keys, invitation URLs, and raw

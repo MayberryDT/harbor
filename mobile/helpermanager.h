@@ -17,6 +17,7 @@ public:
     void start();
     void shutdown();
     void refresh();
+    bool chatRequest(const QJsonObject &request) { return phase == Phase::Idle && client.chatRequest(request); }
 
 signals:
     void ready(const QJsonObject &snapshot);

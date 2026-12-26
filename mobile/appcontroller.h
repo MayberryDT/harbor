@@ -1,14 +1,22 @@
 #pragma once
 
 #include "contactmodel.h"
+#include "conversation.h"
 #include "helpermanager.h"
 
 #include <QtQml/qqmlregistration.h>
+
+struct ConversationRegistration {
+    Q_GADGET
+    QML_FOREIGN(Conversation)
+    QML_ANONYMOUS
+};
 
 class AppController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("The application provides its controller")
+    Q_PROPERTY(Conversation *chat READ chat CONSTANT)
     Q_PROPERTY(QAbstractItemModel *contacts READ contacts CONSTANT)
     Q_PROPERTY(int contactCount READ contactCount NOTIFY changed)
     Q_PROPERTY(bool contactsCurrent READ contactsCurrent NOTIFY changed)
@@ -25,12 +33,13 @@ class AppController : public QObject {
     Q_PROPERTY(bool canClose READ canClose NOTIFY changed)
 public:
     explicit AppController(DevelopmentProfile profile);
+    Conversation *chat() { return &conversation; }
     QAbstractItemModel *contacts() { return &model; }
     int contactCount() const { return model.count(); }
     bool contactsCurrent() const { return model.current(); }
     QString selectedName() const { return model.selectedName(); }
     QString selectedPresence() const { return model.selectedPresence(); }
-    Q_INVOKABLE void selectContact(int row) { model.select(row); }
+    Q_INVOKABLE void selectContact(int row) { model.select(row); conversation.open(model.selection()); }
     QString helper() const { return helperText; }
     QString ipc() const { return ipcText; }
     QString network() const { return networkText; }
@@ -53,6 +62,7 @@ private:
 
     ContactModel model;
     HelperManager manager;
+    Conversation conversation;
     QString helperText;
     QString ipcText;
     QString networkText;
