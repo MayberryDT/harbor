@@ -6,6 +6,8 @@
 #include <QRegularExpression>
 
 namespace {
+constexpr int Tail = 50;
+constexpr int ProtectedLimit = 16;
 enum Level { Unknown = -3, Failed, Pending, Incoming, Sent, Delivered, Read };
 
 int receipt(const QString &state)
@@ -29,6 +31,9 @@ bool validText(const QString &text, bool incoming = false)
 
 Conversation::Conversation(Writer writer) : write(std::move(writer))
 {
+    connect(this, &Conversation::rowsChanged, this, &Conversation::project);
+    connect(this, &Conversation::rowsChanged, this, &Conversation::warningChanged);
+    connect(this, &Conversation::draftChanged, this, &Conversation::warningChanged);
     timeout.setSingleShot(true);
     readDelay.setSingleShot(true);
     connect(&timeout, &QTimer::timeout, this, [this] {
@@ -96,7 +101,12 @@ void Conversation::contacts(const QHash<QString, QString> &mapping)
 
 void Conversation::open(const QString &key)
 {
+    if (!active.isEmpty() && threads.contains(active))
+        threads[active].rows.removeIf([](const Row &row) { return !row.protectedSend(); });
     active = ids.contains(key) ? key : QString();
+    // onOpened resets the viewport synchronously, before the next history fetch.
+    loaded = pinned = false;
+    following = true;
     hidden = 0;
     readDelay.stop();
     emit opened(active);
@@ -112,6 +122,10 @@ QJsonObject Conversation::command(const QString &op) const
 void Conversation::reload()
 {
     loaded = false;
+    pinned = false;
+    viewed.clear();
+    evicted.clear();
+    unreadDuringLoad = false;
     timeout.stop();
     history.clear();
     if (!active.isEmpty()) {
@@ -152,10 +166,31 @@ QString Conversation::warning() const
     // Never open it or pass it to the helper as message text.
     if (text.contains("/tmp/clipboard/clipboard-", Qt::CaseInsensitive))
         return tr("Remove the clipboard path. Use a text emoji instead.");
+    int protectedCount = 0;
+    const auto thread = threads.constFind(active);
+    if (thread != threads.cend()) {
+        for (const auto &row : thread->rows)
+            if (row.protectedSend() && ++protectedCount >= ProtectedLimit)
+                return tr("Too many unresolved sends here. Move failed messages to a draft or save unsent text before closing.");
+    }
     return validText(text) ? QString() : tr("Use up to 65,536 UTF-8 bytes and remove control characters.");
 }
 
-void Conversation::submit()
+void Conversation::moveFailed(int index, const QString &text)
+{
+    if (active.isEmpty() || !draft().isEmpty() || index < 0 || index >= shown.size())
+        return;
+    auto &rows = threads[active].rows;
+    const auto pos = hidden + index;
+    if (pos >= rows.size() || rows[pos].level != Failed || rows[pos].text != text)
+        return;
+    edit(text);
+    rows.removeAt(pos);
+    pinned = false;
+    emit rowsChanged();
+}
+
+void Conversation::sendDraft()
 {
     const auto text = draft();
     if (!loaded || text.trimmed().isEmpty() || !warning().isEmpty())
@@ -184,10 +219,56 @@ void Conversation::submit()
     }
 }
 
-void Conversation::read(bool visible, bool atEnd)
+// Match the helper's newest N incoming rows, skipping outgoing messages.
+// A conversation-wide read cannot safely cover a gap in this range.
+int Conversation::unreadRemaining(bool &missing) const
 {
-    if (visible && atEnd && loaded && threads[active].unread && !threads[active].unseen
-        && !readDelay.isActive()
+    missing = false;
+    const auto current = threads.constFind(active);
+    if (!loaded || current == threads.cend())
+        return 0;
+    const auto &thread = current.value();
+    int needed = thread.unread;
+    int remaining = 0;
+    for (auto it = thread.rows.crbegin(); needed && it != thread.rows.crend(); ++it) {
+        if (it->level != Incoming)
+            continue;
+        --needed;
+        if (!viewed.contains(it->id))
+            ++remaining;
+    }
+    missing = needed > 0;
+    return remaining + needed;
+}
+
+QString Conversation::readHint() const
+{
+    bool missing;
+    const int count = unreadRemaining(missing);
+    if (missing)
+        return tr("Some unread messages are outside the latest 50. Chat stays unread.");
+    if (count && hidden)
+        return tr("Scroll through unread messages. Show earlier messages if needed.");
+    if (count > 0)
+        return tr("Scroll through unread messages, then return to the latest.");
+    return {};
+}
+
+void Conversation::read(bool visible, bool atEnd, const QVariantList &visibleIds)
+{
+    if (!visible || !loaded || pinned || !threads.contains(active))
+        return;
+    const auto &thread = threads.constFind(active).value();
+    if (!thread.unread || thread.unseen)
+        return;
+    const auto before = viewed.size();
+    for (const auto &row : std::as_const(shown))
+        if (row.level == Incoming && visibleIds.contains(row.id))
+            viewed.insert(row.id);
+    if (viewed.size() != before)
+        emit rowsChanged();
+    bool missing;
+    if (atEnd && !unreadRemaining(missing) && !readDelay.isActive()
         && write(command("conversation.read")))
         readDelay.start(5000);
 }
@@ -228,12 +309,19 @@ void Conversation::receive(const QJsonObject &event)
         const int count = event.value("count").toInt(-1);
         if (count >= 0) {
             // The helper publishes unread before the corresponding message.
-            if (loaded && active == key && count > thread.unread)
+            if (active == key && !loaded)
+                unreadDuringLoad = true;
+            if (active == key && count > thread.unread)
                 thread.unseen += count - thread.unread;
             if (!count)
                 thread.unseen = 0;
             thread.unread = count;
             emit unreadChanged(key, count);
+            if (key == active) {
+                if (!count)
+                    viewed.clear();
+                emit rowsChanged();
+            }
         }
         return;
     }
@@ -261,8 +349,11 @@ void Conversation::receive(const QJsonObject &event)
         }
         if (valid) {
             hidden = qMax(0, int(merged.size()) - 15);
+            int arrivals = 0;
             for (const auto &row : std::as_const(rows)) {
                 if (!seen.contains(row.id)) {
+                    if (row.level == Incoming)
+                        ++arrivals;
                     merged.append(row);
                     continue;
                 }
@@ -275,11 +366,15 @@ void Conversation::receive(const QJsonObject &event)
                 }
             }
             rows = std::move(merged);
-            thread.unseen = 0;
             if (unread >= 0) {
-                thread.unread = unread;
-                emit unreadChanged(key, unread);
+                // The tail may predate a live unread event. Only distinct
+                // arrivals after that snapshot can fill the remaining gap.
+                if (!unreadDuringLoad)
+                    thread.unread = unread;
+                thread.unseen = qMax(0, thread.unread - unread - arrivals);
+                emit unreadChanged(key, thread.unread);
             }
+            trim(thread);
             loaded = true;
         }
     } else if (type == "message.failed") {
@@ -337,13 +432,16 @@ void Conversation::receive(const QJsonObject &event)
                     return;
                 }
                 row = next;
+                trim(thread);
                 if (key == active)
                     emit rowsChanged();
+                else
+                    emit warningChanged();
                 return;
             }
             return;
         }
-        if (key != active)
+        if (key != active || evicted.contains(id))
             return;
         for (const auto &row : std::as_const(rows))
             if (row.id == id)
@@ -351,12 +449,15 @@ void Conversation::receive(const QJsonObject &event)
         if (next.level == Incoming && thread.unseen)
             --thread.unseen;
         rows.append(next);
+        trim(thread);
         emit arrived();
     } else {
         return;
     }
     if (key == active)
         emit rowsChanged();
+    else if (type == "message.failed")
+        emit warningChanged();
 }
 
 void Conversation::more()
@@ -372,21 +473,97 @@ QString Conversation::status() const
     return threads.value(active).rows.isEmpty() ? tr("No messages") : tr("Recent history · Up to 50 messages");
 }
 
-QVariantList Conversation::messages() const
+void Conversation::trim(Thread &thread)
 {
-    QVariantList result;
-    const auto rows = threads.value(active).rows;
+    if (active.isEmpty() || &thread != &threads.constFind(active).value()) {
+        thread.rows.removeIf([](const Row &row) { return !row.protectedSend(); });
+        return;
+    }
+    int settled = 0;
+    for (int i = thread.rows.size() - 1; i >= 0; --i) {
+        const auto &row = thread.rows.at(i);
+        if (row.protectedSend() || ++settled <= Tail)
+            continue;
+        if (i < hidden)
+            --hidden;
+        else if (!following)
+            pinned = true;
+        viewed.remove(row.id);
+        evicted.append(row.id);
+        if (evicted.size() > 256)
+            evicted.removeFirst();
+        thread.rows.removeAt(i);
+    }
+}
+
+void Conversation::follow(bool enabled)
+{
+    following = enabled;
+    if (enabled && pinned) {
+        pinned = false;
+        emit rowsChanged();
+    }
+}
+
+// Keep the visible delegates stable on append, receipt and tail eviction.
+// While reading older rows, hold one bounded snapshot until returning to latest.
+void Conversation::project()
+{
+    if (pinned)
+        return;
+    const auto next = threads.value(active).rows.mid(hidden);
+    int offset = 0;
+    while (offset < shown.size() && !next.isEmpty() && shown[offset].id != next.first().id)
+        ++offset;
+    if (offset > 0 && offset < shown.size()) {
+        beginRemoveRows({}, 0, offset - 1);
+        shown.remove(0, offset);
+        endRemoveRows();
+    }
+    if (shown.size() > next.size() || (offset && offset >= shown.size())) {
+        beginResetModel();
+        shown = next;
+        endResetModel();
+        return;
+    }
+    for (int i = 0; i < shown.size(); ++i) {
+        const auto &a = shown.at(i);
+        const auto &b = next.at(i);
+        if (a.id == b.id && a.level == b.level && a.unsaved == b.unsaved
+            && a.text == b.text && a.time == b.time)
+            continue;
+        shown[i] = b;
+        emit dataChanged(index(i), index(i));
+    }
+    if (shown.size() < next.size()) {
+        beginInsertRows({}, shown.size(), next.size() - 1);
+        shown = next;
+        endInsertRows();
+    }
+}
+
+int Conversation::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : int(shown.size());
+}
+
+QHash<int, QByteArray> Conversation::roleNames() const
+{
+    return {{Qt::UserRole, "entry"}};
+}
+
+QVariant Conversation::data(const QModelIndex &index, int role) const
+{
+    if (role != Qt::UserRole || !index.isValid() || index.row() >= shown.size())
+        return {};
+    const auto &row = shown.at(index.row());
     const QStringList labels{tr("Send uncertain"), tr("Failed"), tr("Pending"), {},
                              tr("Sent"), tr("Delivered"), tr("Read")};
-    for (int i = hidden; i < rows.size(); ++i) {
-        const auto &row = rows[i];
-        const auto date = QDateTime::fromSecsSinceEpoch(row.time);
-        const auto stamp = row.time ? date.toString(date.date() == QDate::currentDate()
-            ? "HH:mm" : "yyyy-MM-dd HH:mm") : QString();
-        result.append(QVariantMap{{"body", row.text}, {"outgoing", row.level != Incoming},
-            {"recover", row.level == Failed || row.level == Unknown},
-            {"stamp", stamp}, {"state", labels[row.level - Unknown]
-                + (row.unsaved ? tr(" · Not saved") : QString())}});
-    }
-    return result;
+    const auto date = QDateTime::fromSecsSinceEpoch(row.time);
+    const auto stamp = row.time ? date.toString(date.date() == QDate::currentDate()
+        ? "HH:mm" : "yyyy-MM-dd HH:mm") : QString();
+    return QVariantMap{{"id", row.id}, {"body", row.text}, {"outgoing", row.level != Incoming},
+        {"recover", row.level == Failed || row.level == Unknown}, {"failed", row.level == Failed},
+        {"stamp", stamp}, {"state", labels[row.level - Unknown]
+            + (row.unsaved ? tr(" · Not saved") : QString())}};
 }

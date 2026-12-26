@@ -140,6 +140,11 @@ ApplicationWindow {
                     }
                 }
 
+                StatusLabel {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: window.chat.readHint
+                }
                 Flickable {
                     id: timeline
                     Layout.fillWidth: true
@@ -160,6 +165,7 @@ ApplicationWindow {
                         if (following && !moving)
                             latest()
                     }
+                    onFollowingChanged: window.chat.follow(following)
                     onMovementStarted: following = false
                     onMovementEnded: {
                         following = atYEnd
@@ -187,7 +193,22 @@ ApplicationWindow {
                         repeat: true
                         running: window.active && window.visible && tabs.currentIndex === 0
                                  && chatPage.visible && timeline.height > 0
-                        onTriggered: window.chat.read(running, timeline.atYEnd && !timeline.moving)
+                        onTriggered: {
+                            if (!running || timeline.moving || !window.chat.loaded)
+                                return
+                            const ids = []
+                            const top = timeline.contentY
+                            for (let i = 0; i < bubbles.count; ++i) {
+                                const item = bubbles.itemAt(i)
+                                if (!item || !item.visible || item.height <= 0)
+                                    continue
+                                const overlap = Math.min(top + timeline.height, item.y + item.height)
+                                              - Math.max(top, item.y)
+                                if (overlap >= Math.min(item.height, timeline.height) / 2)
+                                    ids.push(item.entry.id)
+                            }
+                            window.chat.read(true, timeline.atYEnd, ids)
+                        }
                     }
                     Column {
                         id: messages
@@ -210,15 +231,17 @@ ApplicationWindow {
                             }
                         }
                         Repeater {
-                            model: window.chat.messages
+                            id: bubbles
+                            model: window.chat
                             delegate: Rectangle {
                                 id: bubble
-                                required property var modelData
+                                required property int index
+                                required property var entry
                                 width: Math.min(messages.width * 0.9, Math.max(body.implicitWidth,
                                                 metadata.implicitWidth, restore.visible ? restore.implicitWidth : 0) + 24)
-                                x: modelData.outgoing ? messages.width - width : 0
+                                x: entry.outgoing ? messages.width - width : 0
                                 height: details.height + 16
-                                color: modelData.outgoing ? window.palette.highlight : window.palette.base
+                                color: entry.outgoing ? window.palette.highlight : window.palette.base
                                 radius: 8
                                 Column {
                                     id: details
@@ -229,20 +252,25 @@ ApplicationWindow {
                                     StatusLabel {
                                         id: body
                                         width: parent.width
-                                        text: bubble.modelData.body
+                                        text: bubble.entry.body
                                     }
                                     StatusLabel {
                                         id: metadata
                                         width: parent.width
-                                        text: (bubble.modelData.stamp + "  " + bubble.modelData.state).trim()
+                                        text: (bubble.entry.stamp + "  " + bubble.entry.state).trim()
                                         font.pixelSize: 12
                                     }
                                     Button {
                                         id: restore
-                                        visible: bubble.modelData.recover
+                                        visible: bubble.entry.recover
                                         enabled: !window.chat.draft.length
-                                        text: qsTr("Copy to draft")
-                                        onClicked: window.chat.edit(bubble.modelData.body)
+                                        text: bubble.entry.failed ? qsTr("Move to draft") : qsTr("Copy to draft")
+                                        onClicked: {
+                                            if (bubble.entry.failed)
+                                                window.chat.moveFailed(bubble.index, bubble.entry.body)
+                                            else
+                                                window.chat.edit(bubble.entry.body)
+                                        }
                                     }
                                 }
                             }
@@ -283,7 +311,7 @@ ApplicationWindow {
                         enabled: window.chat.loaded && !window.chat.warning.length
                                  && editor.text.trim().length > 0 && !editor.inputMethodComposing
                         onClicked: {
-                            window.chat.submit()
+                            window.chat.sendDraft()
                             Qt.callLater(timeline.latest)
                         }
                     }

@@ -60,3 +60,11 @@ add_executable(conversation_test tests/conversation_test.cpp
     ../helper/message.c ../helper/store.c ../helper/text.c ../helper/json_io.c ../helper/conversation.c)
 target_link_libraries(conversation_test PRIVATE harbor_client Qt6::Test)
 add_test(NAME conversation_test COMMAND conversation_test)
+
+add_executable(render_test tests/render_test.cpp appcontroller.cpp)
+target_compile_definitions(render_test PRIVATE HARBOR_SOURCE_REVISION="fixture"
+    HARBOR_MAIN_QML="${CMAKE_CURRENT_SOURCE_DIR}/Main.qml")
+target_link_libraries(render_test PRIVATE harbor_client Qt6::Test Qt6::Quick Qt6::QuickControls2)
+add_test(NAME render_test COMMAND render_test)
+set_tests_properties(render_test PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=Basic")
