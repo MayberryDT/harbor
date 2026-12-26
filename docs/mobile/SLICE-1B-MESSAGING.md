@@ -58,8 +58,8 @@ QT_QUICK_BACKEND=software "$b/harbor-mobile" --dev-profile slice0b --helper "$PW
   No automatic resend occurs. History lacks request IDs, so an unknown send
   cannot safely be matched to a saved row by text or time alone.
 - The window requests a read only while active, visible, on the loaded chat
-  and at the bottom. Unread growth blocks the request until the corresponding
-  incoming row arrives. The helper owns the resulting unread count.
+  and stationary at the bottom. Every unread incoming row must have appeared
+  in the active viewport. The helper owns the resulting unread count.
 - The view follows the latest messages until the user scrolls away. A new
   arrival then offers a jump back. The composer uses a bounded scrolling
   text area and accounts for a reported keyboard rectangle. Landscape typing
@@ -70,7 +70,8 @@ QT_QUICK_BACKEND=software "$b/harbor-mobile" --dev-profile slice0b --helper "$PW
 `omaq_message_history` in `helper/message.c` clamps requests to 50.
 `helper/omaq.c` exposes a tail without a cursor. The client reveals the
 latest 15 first and then up to 15 more at a time within that result.
-Live arrivals and unresolved local sends can extend the displayed list.
+Live arrivals roll the settled window forward. Unresolved local sends
+have separate reserved space.
 The app never reads history storage. The test links the helper's C history
 functions against a temporary directory, appends 56 rows and requests 100.
 The expected result is rows 6 through 55 in append order.
@@ -172,3 +173,114 @@ brightness transition. The first live reply was described as a checkmark.
 Use the paired desktop CLI as the peer and the GUI for every phone-side
 exchange. Record only outcomes and the states actually observed. Leave
 manual acceptance and merge to the maintainer.
+
+## Independent review follow-up
+
+[Review comment 8100402600](https://github.com/MayberryDT/harbor/pull/20#issuecomment-8100402600)
+identified two risks in `93ba549`. Both reproduced with synthetic fixtures
+before changing the implementation. The original mirror session did not
+exercise these cases. Follow-up code revision
+`aba373fee723ea0cbdf1bd6bfb91a5e8475c441c` keeps protocol 17 unchanged.
+
+### Conversation-wide reads
+
+The fixture captured the actual JSON operations passed to the writer.
+At the original revision, each of eight cases produced an extra
+`conversation.read` on the first active bottom check without any viewport
+evidence. The helper walks backwards through incoming history for the
+whole unread count. Outgoing messages occupy tail space but do not count
+toward that range.
+
+| Fixture | Observed after the fix |
+| --- | --- |
+| 15 incoming | No request on load. One request after seeing all 15 and reaching the bottom. |
+| 16, 30 or 50 incoming | No request while rows are hidden or just revealed. View the unread rows, then return to the latest for one request. |
+| 15 incoming plus 10 outgoing | View all 15 incoming rows, including the earlier batch. Outgoing rows do not satisfy the gate. |
+| 51 or 80 unread, or 40 unread with 15 outgoing occupying tail space | No request even after viewing every available row. The UI explains why unread state remains. |
+
+Every 400 ms the active window samples visible message IDs while the chat
+is stationary. A row counts when the overlap covers at least half of the
+smaller of the bubble and viewport heights. A quick fling can skip rows.
+Pause on those rows before returning to the bottom. This is evidence of
+visibility, not proof of comprehension. Opening a different chat, reloading
+or losing the mapping invalidates the viewport evidence. A new unread event
+without its row blocks reads. A live arrival overlapping a history request
+cannot be cleared by an older snapshot.
+
+Protocol 17 has no read watermark. A new arrival could race a request
+already in flight. A separate helper proposal should bind reads to a
+validated snapshot and last viewed sequence, journal only that range and
+preserve later unread debt. Combine this with the cursor proposal above.
+Until then, a gap beyond the tail needs a client with access to the missing
+range. Mobile has no partial acknowledgement or storage fallback.
+
+### Retention and rendering
+
+The active model keeps 50 settled rows. Each chat can also retain up to 16
+protected sends across pending, failed, uncertain and unsaved states. At
+that limit further submission in the affected chat stops and the draft
+remains editable. **Move to draft** transfers a definite failure to an
+empty composer. Copying an uncertain send leaves the original in place.
+Switching chats releases settled rows. Reopening asks the helper for the
+latest 50 again. Earlier history beyond that boundary is unavailable here.
+
+The model tracks the most recent 256 evicted IDs in this view, plus a
+bounded 128-entry receipt cache per contact. Very old duplicate events
+outside these bounds cannot be recognized indefinitely. Settled messages
+and viewed evidence are reconciled on reload. While reading older messages,
+eviction can pin one additional bounded display snapshot. Returning to the
+latest releases it. Automatic reads stop while pinned.
+
+An incremental `QAbstractListModel` drives the existing Qt Quick Repeater.
+Appending, evicting or updating a receipt no longer replaces every delegate.
+The bounded column retains exact heights for wrapped text and the scroll
+anchor when revealing earlier rows. A virtualized ListView would reduce
+offscreen work further but would need variable-height scroll restoration.
+The measurements below support the simpler bounded column for this slice.
+
+The long model fixture sends 1,000 distinct 8,400-byte Unicode bodies with
+duplicate events. The offscreen test loads the actual Main.qml with Qt
+Quick software rendering, a synthetic contact and no helper connection.
+It injects 120 distinct arrivals with duplicates, every twelfth body at
+8,400 UTF-8 bytes, and Read then Delivered receipts on outgoing rows.
+It counts bubble items in the visual tree and times event processing.
+This measures delegate work, not frame rate, peak process memory or
+network latency. The model tests exercise the read writer separately.
+
+| Pixel 6 fixture | Before on `93ba549` | After on `aba373f` |
+| --- | ---: | ---: |
+| 1,000 arrivals, final rows | 1,000 | 50 |
+| 120 arrivals, final rows | 120 | 50 |
+| 120 arrivals, peak bubble delegates | 120 | 50 |
+| 120 arrivals, elapsed time in one run | 15,567 ms | 313 ms |
+
+These are individual observations on the same phone with software rendering.
+For reproduction, run `ctest --test-dir "$b" -j1 -V -R 'conversation_test|render_test'`
+after the build above. The baseline used the new fixture on the original
+implementation, counting the old `modelData` delegates. The revised fixture
+counts the equivalent `entry` delegates. The timings include duplicate
+events and receipts. They are not thresholds for CI.
+
+### Follow-up verification
+
+All six mobile CTest targets passed with the Tox and Signal helper and
+zero skips. The new tests cover arrival during history loading, hidden
+and missing unread ranges, pinned scrolling, eviction, replay, receipt
+ordering, protected sends, draft recovery, contact switching and reconnect.
+The serial ARM64 build, helper hardening, mobile QML lint and architecture
+checks passed. The final lint run produced no warnings.
+
+CLI PTY and the no-Signal guard passed. The first Python discovery run
+on the final code failed the CLI theme reload assertion at
+`tests/cli_unit_test.py:500`. The focused test and a full rerun of all
+163 tests passed without source changes. The failure was intermittent.
+Its cause is unconfirmed. The earlier sanitizer, QR, storage fault and
+desktop environment limitations above remain separate from these results.
+
+### Follow-up mirror checks
+
+Pending on the new build. The prior paired-device results above predate
+this change. Check the desktop receipt while older unread rows are hidden,
+after exposing the unread range and returning to the latest message,
+and while jumping from older messages to a live arrival. The 51+ cases
+belong to the disposable fixtures.
