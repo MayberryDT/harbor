@@ -152,13 +152,17 @@ These observations establish process startup only.
 | Pixel to desktop | Arrival confirmed. Pixel showed **Delivered**. Exact count and other states unconfirmed. |
 | Desktop to Pixel | Live arrival confirmed. Desktop CLI showed a read checkmark with the chat open. |
 | Portrait keyboard, multiline paste, editing, latest message and Send | Passed with text and smileys. Image-based keyboard input exposed a local path on the initial build. |
-| Image-based keyboard input on the reopened build | Warning shown and sending blocked. User found the disabled state hard to see. |
-| Landscape rotation with the keyboard open | Functional but too cramped for practical use on the initial build. |
-| Older-message scroll position, live arrival indicator and touch navigation | Untested |
+| Image-based keyboard input on the reopened build | Warning shown and sending blocked. User found the disabled state hard to see on `d9ed6c3`. After a second guarded close and launch of `9b73c47`, the user confirmed that the dimmed button and **Send disabled** warning were clear. |
+| Landscape rotation with the keyboard open | Functional but too cramped on the initial build. On `9b73c47` the user confirmed that the compact layout was usable with the latest message, a short draft, Back and Send visible together. |
+| Reading older messages | Passed. The view stayed in place and showed **New messages**. Desktop arrows stayed dim until the user tapped the button in one trial and scrolled down to the new message in another. |
 | Diagnostics | Double arrows appeared dim immediately and brightened only after returning to chat. The desktop CLI legend identifies this as Delivered then Read. |
-| Background and unselected chats | Untested |
+| Android app switching | Passed on `d9ed6c3`. Desktop double arrows stayed dim while Harbor was in the background and brightened only on return to the Pixel chat. |
+| Contacts with no chat selected | Passed. The correct contact showed unread activity and the desktop arrows stayed dim. Opening the chat cleared the unread count and brightened the arrows. |
 | Guarded close and reopen with saved history | Diagnostics close passed. The private socket disappeared. On reopen the user saw each message once and the outgoing state was **Read**. |
-| Reconnect without duplicate sends and app switching | Untested |
+| Desktop peer reconnect | Passed. After the desktop CLI quit and rejoined, one Pixel send arrived exactly once and no earlier sends repeated. |
+
+The peer reconnect exercised network presence changes. A local IPC disconnect
+during an outstanding send was covered by automated fixtures only.
 
 The desktop legend in `cli/omaq_connect/modals.py` and rendering in
 `view.py` use a single arrow for Sent, dim double arrows for Delivered and
