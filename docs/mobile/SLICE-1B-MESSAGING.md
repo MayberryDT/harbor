@@ -284,3 +284,25 @@ double arrows remained dim after opening the chat at the bottom with
 16 unread incoming messages. The first unread row was outside the initial
 15-row display. The desktop peer therefore still showed Delivered.
 The 51+ cases were tested only with disposable fixtures.
+
+In the first trial the keyboard was hidden and 15 rows fit. After **Show
+earlier messages** exposed all 16, the arrows brightened. All rows were
+then visible together. In a second trial with less space because the
+keyboard was open, the user sent 20 messages rapidly. The desktop showed
+no delivery for two positions, 11 and 12. The same positions were missing
+on the Pixel. The indicators brightened after scrolling through the
+available rows. This was not a successful 20-message delivery test.
+
+A separate synthetic check linked the existing `helper/rate.c` using
+a fresh limiter and a single fixture key for each trial. For zero-based
+indices 0 through 19, timestamps `1000 + floor(i * 10 / 12)` admitted
+18 and rejected exactly positions 11 and 12. Timestamps `1000 + 2*i`
+admitted all 20. The direct receiver in `helper/omaq.c` checks the
+10-per-10-second and 30-per-minute limits before storing a message,
+incrementing unread or sending Delivered. This is consistent with the
+observed gap. Actual arrival times were unavailable, so the device cause
+remains unconfirmed. No helper throttling or protocol changes were made.
+
+For the live jump check, the user confirmed that a single arrival while
+reading older messages left the view in place and desktop arrows dim.
+Tapping **New messages** jumped to the latest row and the arrows brightened.
