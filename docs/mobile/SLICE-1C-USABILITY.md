@@ -1,0 +1,99 @@
+# Harbor Mobile usability on Pixel 6
+
+[Issue #21](https://github.com/MayberryDT/harbor/issues/21) follows the
+[Slice 1B messaging work](SLICE-1B-MESSAGING.md) merged in #20 at `694f8f6`.
+The changes are confined to the standalone client and its render tests.
+
+## Keyboard and window geometry
+
+The installed Omalauncher reported 1.22.0 (58). Its global
+`keyboard-button` setting stays unchanged. The
+[launcher window implementation](https://github.com/SimonSchubert/omalauncher/blob/v1.22.0/app/src/main/kotlin/dev/omalauncher/LinuxWindowActivity.kt#L309-L365)
+places a 40 dp button with 12 dp padding at the bottom right of the visible
+area. It resizes the Wayland window above a docked keyboard. The button
+remains when the keyboard closes. Android density and the integer Wayland
+scale can differ.
+
+A separate Qt Wayland probe on the Pixel measured 540 × 1104 logical
+pixels in portrait at device pixel ratio 2. Qt reported the keyboard
+hidden, an empty keyboard rectangle and zero safe-area margins. These
+values provide no toggle bounds. Open-keyboard and landscape readings
+are pending.
+
+Harbor leaves 80 logical pixels beyond the composer row and warning,
+in addition to the edge margin. Send stays on the right of the field.
+Contacts and Diagnostics allow extra scroll travel at the end. The
+timeline uses the available width. Only a visible docked keyboard
+overlapping the window adds a bottom inset. The button allowance is
+independent of this inset.
+
+## Text and controls
+
+The shared scale defaults to 1.2. Override it for one launch with
+`HARBOR_MOBILE_TEXT_SCALE` (1.0–1.4). Set
+`HARBOR_MOBILE_KEYBOARD_CLEARANCE` (0–112 logical pixels) to tune the
+trailing allowance. Invalid values leave the defaults in place.
+
+| Role | Base | Default logical pixels |
+| --- | ---: | ---: |
+| Chat title | 20 | 24 |
+| Contact | 18 | 22 |
+| Message and composer | 17 | 20 |
+| Tab and action | 16 | 19 |
+| Diagnostics | 15 | 18 |
+| Presence | 14 | 17 |
+| Timestamp and receipt | 13 | 16 |
+
+Tabs fit their labels on narrow screens. Names elide on one line.
+Controls target 48 pixels. Compact landscape uses 40 for secondary
+actions and keeps Send at 48. New messages moves into the header there.
+The scroll view keeps the top visible message anchored during reflow.
+Read eligibility requires visible message text even when a warning
+leaves only a timestamp at the bottom.
+
+## Verification
+
+Follow the [serial build steps](SLICE-1B-MESSAGING.md#build-and-run)
+with `b="$HOME/.cache/harbor-1c"`, a private umask and the real Tox and
+Signal helper. Keep the launcher Wayland environment and software backend.
+Use only the existing disposable pairing for manual checks.
+
+On 26 December 2026 the Pixel ran the software-rendered offscreen fixture
+at revision `bbfc5aa360ec56023d969c799133063a8163b0a1` with Qt 6.12.1.
+The synthetic chat used 1.3× text and a long contact name. At 300 × 540,
+540 × 160 and 320 × 410, the 77 × 48 Send target ended 88, 82 and 88
+logical pixels from the right edge respectively. These measurements
+describe the Qt layout. They cannot confirm where Android intercepts taps.
+
+The fixture checks a multiline draft, a blocked image path, a pair of
+quick clicks producing one send request, a timestamp-only viewport
+withholding Read until expansion, an older row across reflow and arrival,
+the jump to the latest row, and narrow Diagnostics. A separate stress
+fixture checks the 50-delegate bound. During visual inspection the
+smiling emoji U+1F642 displayed a missing glyph. Fontconfig listed no
+installed face covering it. No packages or launcher settings changed.
+
+The ARM64 build, helper hardening, all six serial mobile CTests (zero
+skips), mobile QML lint without warnings, and both architecture checks
+passed. CLI PTY, all 163 Python tests and the no-Signal build guard also
+passed on the final run. The long chat reached 50 delegates at peak. The C history fixture
+compiled with the existing discarded qualifier warning in
+`helper/store.c:451`.
+
+The Slice 1C Wayland client launched in its own tmux session while the
+earlier client remained open. The private helper socket stayed reachable
+with the same marker PID. This confirms process continuity only.
+
+## Physical acceptance still needed
+
+Start with portrait chat and the keyboard closed. Check the empty field,
+disabled Send and toggle clearance. Open the keyboard and try a multiline
+draft. Confirm the full enabled button clears the toggle, one tap sends
+exactly once to the disposable desktop, and the toggle still works.
+Repeat in landscape and rotate with a draft. Check Back, the latest row,
+font comfort, long names, emoji, Contacts and Diagnostics in both orientations.
+
+With the desktop peer, check older-message scrolling, New messages,
+Delivered followed by Read after viewing, and guarded close and reopen.
+Record outcomes only. Keep message content, names, profile data and
+screenshots private.
