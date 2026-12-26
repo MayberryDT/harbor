@@ -46,6 +46,9 @@ QT_QUICK_BACKEND=software "$b/harbor-mobile" --dev-profile slice0b --helper "$PW
   reader accepts tabs and newlines but rejects other escaped control characters.
   The serialized request including newline must fit 395,264 bytes. Incoming
   frames are bounded by the helper's 8 MiB client output capacity.
+  The composer blocks the temporary image path pattern inserted by the
+  launcher keyboard, even inside a multiline draft. The user can remove
+  the path or use Unicode emoji. Harbor does not open the image.
 - A queued socket write means pending. An outgoing echo supplies the message
   ID and sent state. Only receipts or stored receipt evidence advance to
   delivered or read. A successful send with failed history persistence shows
@@ -59,7 +62,8 @@ QT_QUICK_BACKEND=software "$b/harbor-mobile" --dev-profile slice0b --helper "$PW
   incoming row arrives. The helper owns the resulting unread count.
 - The view follows the latest messages until the user scrolls away. A new
   arrival then offers a jump back. The composer uses a bounded scrolling
-  text area and accounts for a reported keyboard rectangle.
+  text area and accounts for a reported keyboard rectangle. Landscape typing
+  hides the tab bar and reduces spacing. Back stays available.
 
 ## History boundary and proposed follow-up
 
@@ -113,6 +117,22 @@ PTY, all 163 Python tests and the no-Signal build guard. Compiling the
 history test emitted a discarded-const warning in existing
 `helper/store.c:451`. The production helper source was unchanged.
 
+### Device follow-up
+
+The initial mirror session used `6e17c14`. The user reported that some
+keyboard images inserted a local path as text. Commit `373515c` blocks
+this pattern. The new test covered a plain path, an embedded file URL
+and a multi-codepoint Unicode emoji. All five CTests and mobile QML lint
+passed after the fix.
+
+The reopened build used `d9ed6c37e44e688ff5f61987f448e3dd8f056a1b`.
+It includes the keyboard guard, compact landscape layout and recovery after
+an invalid contact snapshot. The controller test verifies that an invalid
+snapshot hides the draft and a later valid mapping on the same verified
+session restores it with a fresh history request. The serial ARM64 build,
+all five CTest targets with zero skips, mobile QML lint, both architecture
+checks, CLI PTY, 163 Python tests and the no-Signal guard passed again.
+
 ### Paired device
 
 After the restart, a profile probe found a stale socket. The normal CLI
@@ -126,10 +146,11 @@ These observations establish process startup only.
 | Open the contact, presence, recent history and Back | Passed by user observation on the Pixel mirror |
 | Pixel to desktop | Arrival confirmed. Pixel showed **Delivered**. Exact count and other states unconfirmed. |
 | Desktop to Pixel | Live arrival confirmed. Desktop CLI showed a read checkmark with the chat open. |
-| Unicode paste, multiline wrapping and keyboard visibility in both orientations | Untested |
+| Portrait keyboard, multiline paste, editing, latest message and Send | Passed with text and smileys. Image-based keyboard input exposed a local path on the initial build. |
+| Landscape rotation with the keyboard open | Functional but too cramped for practical use on the initial build. |
 | Older-message scroll position, live arrival indicator and touch navigation | Untested |
 | Read suppression in Diagnostics, background and other chats | Untested |
-| Guarded close and reopen with saved history | Untested |
+| Guarded close and reopen with saved history | Diagnostics close passed. The private socket disappeared. On reopen the user saw each message once and the outgoing state was **Read**. |
 | Reconnect without duplicate sends and app switching | Untested |
 
 Use the paired desktop CLI as the peer and the GUI for every phone-side
