@@ -84,16 +84,29 @@ The Slice 1C Wayland client launched in its own tmux session while the
 earlier client remained open. The private helper socket stayed reachable
 with the same marker PID. This confirms process continuity only.
 
+## Pixel 6 portrait check
+
+On the build at `bbfc5aa360ec`, the user confirmed the font size was
+comfortable and the full Send button cleared the toggle with the keyboard
+closed and open. One tap delivered exactly one message to the disposable
+desktop and cleared the composer. The toggle hid and reopened the keyboard.
+The user closed the client through Diagnostics. The earlier client and
+helper stayed running.
+
+The “Message” hint looked like typed text. Revision `4ca8d0294374`
+removes the visible hint and keeps “Message” as the accessible name.
+The updated render test verifies both the text and placeholder are empty
+after sending. All six mobile CTests, mobile QML lint and both architecture
+checks passed. The updated client reopened on the same disposable profile.
+The user confirmed the empty composer was blank and easy to spot.
+
 ## Physical acceptance still needed
 
-Start with portrait chat and the keyboard closed. Check the empty field,
-disabled Send and toggle clearance. Open the keyboard and try a multiline
-draft. Confirm the full enabled button clears the toggle, one tap sends
-exactly once to the disposable desktop, and the toggle still works.
-Repeat in landscape and rotate with a draft. Check Back, the latest row,
+Try a multiline draft, rotate with the draft and repeat the Send and
+keyboard checks in landscape. Check Back, the latest row,
 font comfort, long names, emoji, Contacts and Diagnostics in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
-Delivered followed by Read after viewing, and guarded close and reopen.
+and Delivered followed by Read after viewing.
 Record outcomes only. Keep message content, names, profile data and
 screenshots private.
