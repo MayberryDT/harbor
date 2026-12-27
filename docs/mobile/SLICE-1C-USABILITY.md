@@ -122,10 +122,12 @@ including the new landscape case. Mobile QML lint produced no warnings.
 Both architecture checks passed. On the same build, the user rotated
 from portrait with the keyboard open and confirmed Back, the latest
 message, all three short draft lines and Send were visible together.
+One tap on Send in landscape delivered the complete three-line message
+to the desktop exactly once.
 
 ## Physical acceptance still needed
 
-Test Send, Back and the keyboard toggle in landscape. Check font comfort,
+Test Back and the keyboard toggle in landscape. Check font comfort,
 long names, emoji, Contacts and Diagnostics in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
