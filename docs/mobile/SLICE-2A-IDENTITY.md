@@ -1,0 +1,115 @@
+# Harbor Mobile identity and profiles
+
+[Issue #23](https://github.com/MayberryDT/harbor/issues/23) is the first child
+of [#4](https://github.com/MayberryDT/harbor/issues/4). The implementation starts
+at `7053274` (PR #22). The existing-only helper change is isolated in
+`7660d1c`. The mobile code and tests are in `b2610a7`.
+
+## Startup and consent
+
+The original `main.cpp` called `connectHelper()` on startup. After a missing
+socket, `HelperManager::launchIfAbsent()` could start the helper on empty
+private directories. Native startup runs identity guard preflight, then
+`start_backend()`, `load_tox()`, `omaq_identity_load()` and `omaq_tox_open()`.
+With no save and a fresh guard result, Tox initializes and saves an unnamed
+identity. The pre-change real-helper test confirmed a save survived shutdown.
+A connection attempt alone cannot safely discover whether setup is needed.
+
+The development client accepts one explicit profile and an absolute helper
+path. A launcher runtime lock allows one mobile process in that session.
+Each profile owns a separate home, state and helper runtime under
+`~/.local/share/harbor-mobile-<name>`. The GUI retains the launcher Wayland
+environment. Nicknames never select directories. Contacts and drafts live
+in the selected controller and require an authenticated identity and stable
+contact mapping. The switcher, migration, invitation workflows, device linking
+and production activation remain outside this slice.
+
+- `slice0b` opens the existing paired test profile only.
+- `slice2a` and `slice2a-locked` allow setup only with an absent root and a
+  valid helper. Cancel closes without creating the root. Create claims it
+  exclusively and authorizes one helper launch. Partial roots require review.
+  Never delete a profile or its socket to retry.
+- Existing profiles require private directories, a private nonempty primary
+  save and presence record, and no unresolved primary durability marker.
+  Only the helper interprets identity data. The client sets
+  `HARBOR_REQUIRE_EXISTING_IDENTITY=1` for existing launches so even a save
+  lost before native open cannot trigger initialization. Use the matching
+  helper build. Older helpers do not implement this environment option.
+- The verified status handshake supplies lock state and nickname. Unlock
+  submits a masked passphrase once over verified IPC, clears the field,
+  and requires a new handshake before displaying contacts. A locked helper
+  may decline guarded shutdown because group state is unknown. Reopening can
+  attach to it. The client never forces shutdown of an adopted helper.
+- Profile sends a single correlated nickname change. The helper applies its
+  1–18 character rule and persists the result. Timeout triggers a fresh
+  authenticated status check. No passphrase is saved by the app.
+
+## Reproduce on Pixel 6
+
+Use a private cache and run each step serially from the checkout.
+
+```sh
+umask 077
+b="$HOME/.cache/harbor-2a"
+mkdir -p "$b"
+make -j1 helper
+sh tests/helper-hardening.sh helper/omaq
+cmake -S mobile -B "$b" -DHARBOR_TEST_HELPER="$PWD/helper/omaq"
+cmake --build "$b" -j1
+ctest --test-dir "$b" -j1 --output-on-failure
+cmake --build "$b" --target harbor-mobile_qmllint -j1
+make -j1 arch
+python -I tests/cli_arch_test.py
+python tests/cli-pty.py
+python -m unittest discover -s tests -p '*test.py'
+sh tests/no-signal-build.sh
+git diff --check origin/main
+```
+
+From the launcher's Wayland session, use one profile per run.
+
+```sh
+QT_QUICK_BACKEND=software "$b/harbor-mobile" --dev-profile slice2a --helper "$PWD/helper/omaq"
+```
+
+For an unlock check use a separate disposable identity protected privately
+through the helper. The existing CLI offers `:identity protect` on the
+selected disposable profile. Never put the passphrase in a command or report.
+
+## Automated results
+
+On 27 December 2026, the serial ARM64 build on the Pixel passed at
+`b2610a7448630b3ec8d6e063e9e1e5f89c70cfc9` with Qt 6.12.1 and the real
+Tox and Signal helper. All seven CTest targets passed. Mobile QML lint
+reported no warnings. Helper hardening, architecture checks, CLI PTY,
+all 163 Python tests, the no-Signal build rejection and diff checks passed.
+
+- Real helper fixtures exercised cancellation, an interrupted directory
+  claim, a missing helper, existing-only startup with an empty home,
+  duplicate Create and Save actions, invalid names and alternating separate
+  runs of two profiles with independent persisted nicknames.
+- A separate helper process protected a disposable fixture using a generated
+  passphrase via stdin. After restart, the test cancelled a locked session,
+  reattached, tried an incorrect passphrase, suppressed a concurrent attempt,
+  unlocked, verified fresh status and requested guarded shutdown.
+- The IPC fixture rejected stale nickname replies and checked draft recovery
+  after a verified mapping. Offscreen Qt tests checked the profile and
+  unlock fields at 300 × 540 and 1200 × 91, masked input, field clearing,
+  editing across unrelated updates and existing chat layouts.
+
+## Pixel 6 observations
+
+On 27 December 2026 the user saw setup and closed it with Cancel. The
+profile root remained absent. Reopening showed setup again and Create
+opened empty Contacts.
+The user saw inline validation for a 19-letter nickname and confirmation
+when saving a shorter one. During this session an offscreen second mobile
+process targeting the other disposable profile exited with status 2 and
+left its root absent.
+
+Physical rotation with the keyboard, nickname persistence after restart,
+private unlock and paired chat continuity are pending. The initial Cancel
+check used a development build before the final layout and launcher-lock
+changes. The subsequent Create and edit checks used the mobile source in
+`b2610a7`. The [existing production limitations](PIXEL6-VERIFICATION.md#scope-and-outstanding-verification)
+remain. The shared sanitizer suite and desktop checks were not repeated.
