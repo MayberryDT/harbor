@@ -120,12 +120,14 @@ private slots:
         QVERIFY(QDir().mkdir(root.filePath("locked"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         for (const auto &dir : {p.home, p.state, p.runtime})
             QVERIFY(QDir().mkdir(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QVERIFY(root.isValid());
         // Seed an encrypted fixture through the helper's private stdin.
         QProcess helper;
         auto env = QProcessEnvironment::systemEnvironment();
         env.insert("HARBOR_HOME", p.home);
         env.insert("HARBOR_STATE", p.state);
         env.insert("XDG_RUNTIME_DIR", p.runtime);
+        env.remove("HARBOR_REQUIRE_EXISTING_IDENTITY");
         helper.setProcessEnvironment(env);
         helper.setStandardErrorFile(QProcess::nullDevice());
         helper.start(p.helper, QStringList{});
@@ -144,6 +146,41 @@ private slots:
         })(), 10000);
         helper.terminate();
         QVERIFY(helper.waitForFinished());
+        const auto save = p.home + "/tox.save";
+        const auto aside = p.home + "/fixture-aside";
+        const auto presence = [&] {
+            QFile file(p.state + "/identity-presence");
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto original = presence();
+        QVERIFY(!original.isEmpty());
+        helper.start(p.helper, QStringList{});
+        QVERIFY(helper.waitForStarted());
+        QTRY_VERIFY(QFile::exists(p.state + "/omaq.protocol"));
+        {
+            AppController adopted(p);
+            bool exposed = false;
+            connect(&adopted, &AppController::changed, this, [&] {
+                exposed |= adopted.state() == AppController::Ready || adopted.contactsCurrent()
+                    || adopted.contactCount() != 0;
+            });
+            adopted.connectHelper();
+            QTRY_COMPARE(adopted.state(), AppController::Locked);
+            QVERIFY(QFile::rename(save, aside));
+            adopted.unlock(secret);
+            QVERIFY(adopted.pending());
+            QTRY_VERIFY(!adopted.pending());
+            QVERIFY(adopted.connected() && !exposed);
+            QVERIFY(!QFile::exists(save));
+            QVERIFY(presence() == original);
+            adopted.requestClose();
+            QTRY_VERIFY(adopted.canClose());
+        }
+        helper.terminate();
+        QVERIFY(helper.waitForFinished());
+        QVERIFY(!QFile::exists(save) && presence() == original);
+        QVERIFY(QFile::rename(aside, save));
+
         // A locked helper cannot certify absence of groups. Keep its owner
         // alive while another mobile client cancels and then rejoins.
         helper.start(p.helper, QStringList{});
