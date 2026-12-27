@@ -155,11 +155,15 @@ keyboard toggle.
 In portrait Contacts, the user confirmed the contact name and presence
 were easy to read without clipping or overlap.
 
+While the user was reading older messages, one incoming message from the
+desktop left the phone’s scroll position unchanged. The **New messages**
+button appeared.
+
 ## Physical acceptance still needed
 
 Check landscape font comfort. Check long names and emoji in both orientations.
 
-With the desktop peer, check older-message scrolling, New messages,
-and Delivered followed by Read after viewing.
+Check that the desktop shows Delivered before the jump. Tap **New messages**
+and verify the latest message appears and the desktop advances to Read.
 Record outcomes only. Keep message content, names, profile data and
 screenshots private.
