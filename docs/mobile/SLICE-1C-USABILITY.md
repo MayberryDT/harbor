@@ -74,7 +74,7 @@ withholding Read until expansion, an older row across reflow and arrival,
 the jump to the latest row, and narrow Diagnostics. A separate stress
 fixture checks the 50-delegate bound. During visual inspection the
 smiling emoji U+1F642 displayed a missing glyph. Fontconfig listed no
-installed face covering it. No packages or launcher settings changed.
+installed face covering it at the time of that check.
 
 The ARM64 build, helper hardening, all six serial mobile CTests (zero
 skips), mobile QML lint without warnings, and both architecture checks
@@ -164,9 +164,25 @@ message and the desktop’s arrows brightened (Read).
 The user confirmed that the text size was comfortable for reading messages
 and typing in landscape with the keyboard open.
 
+## Color emoji on Pixel 6
+
+The user saw a recognizable outline in the composer. Before installation,
+a separate Qt Quick software-rendering sample showed monochrome faces
+and missing glyphs in both a label and a plain-text editor. With the
+user’s approval, Pacman installed only `noto-fonts-emoji` (1:20260924-1)
+in the Pixel’s Linux environment. Android and launcher settings stayed
+unchanged.
+
+Fontconfig then listed Noto Color Emoji for U+1F642. The same Qt sample
+showed solid yellow faces with the default font settings. The Harbor
+render and conversation tests both passed with the font installed.
+After Harbor reopened, the user confirmed that the smiley was solid
+yellow and fully visible in the composer in portrait and landscape.
+
 ## Physical acceptance still needed
 
-Check long names and emoji in both orientations.
+Check long names in both orientations. The offscreen fixture uses a
+synthetic 100-character contact name.
 
 Record outcomes only. Keep message content, names, profile data and
 screenshots private.
