@@ -161,9 +161,12 @@ button appeared. The desktop’s double arrows stayed dim (Delivered).
 When the user tapped **New messages**, the phone jumped to the latest
 message and the desktop’s arrows brightened (Read).
 
+The user confirmed that the text size was comfortable for reading messages
+and typing in landscape with the keyboard open.
+
 ## Physical acceptance still needed
 
-Check landscape font comfort. Check long names and emoji in both orientations.
+Check long names and emoji in both orientations.
 
 Record outcomes only. Keep message content, names, profile data and
 screenshots private.
