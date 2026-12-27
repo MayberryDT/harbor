@@ -154,6 +154,12 @@ bool HarborClient::send(const QJsonObject &request)
     return bytes.size() <= Protocol::MaxRequest && socket.state() == QLocalSocket::ConnectedState && socket.write(bytes) == bytes.size();
 }
 
+bool HarborClient::probe(const QString &request)
+{
+    return verified && stillVerified()
+        && send({{"op", "helper.probe"}, {"id", peer.instance}, {"request", request}});
+}
+
 bool HarborClient::requestShutdown(const QString &request)
 {
     return verified && stillVerified()

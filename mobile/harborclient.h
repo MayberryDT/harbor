@@ -31,6 +31,7 @@ public:
     bool stillVerified() const;
     bool chatRequest(const QJsonObject &request);
     bool profileRequest(bool unlocking, const QString &id, const QString &value);
+    bool probe(const QString &request);
     bool requestShutdown(const QString &request);
     static QString token(const QString &prefix);
 

@@ -1,5 +1,6 @@
 #include "appcontroller.h"
 
+#include <QJsonDocument>
 #include <QSysInfo>
 #include <QRegularExpression>
 
@@ -9,6 +10,8 @@ AppController::AppController(DevelopmentProfile profile)
       helperText(tr("Checking")),
       ipcText(tr("Disconnected")), networkText(tr("Unknown"))
 {
+    verificationDeadline.setSingleShot(true);
+    connect(&verificationDeadline, &QTimer::timeout, this, &AppController::rejectIdentity);
     deadline.setSingleShot(true);
     connect(&deadline, &QTimer::timeout, this, [this] {
         resetRequest();
@@ -27,6 +30,7 @@ AppController::AppController(DevelopmentProfile profile)
     connect(&model, &ContactModel::changed, this, &AppController::changed);
     connect(&manager, &HelperManager::statusChanged, this,
             [this](const QString &helper, const QString &ipc, const QString &error) {
+        discardVerification();
         resetRequest();
         current = error.isEmpty() ? Checking : Unavailable;
         name.clear();
@@ -44,7 +48,20 @@ AppController::AppController(DevelopmentProfile profile)
     connect(&manager, &HelperManager::ready, this, [this](const QJsonObject &snapshot) {
         instance = snapshot.value("instance").toString();
         version = snapshot.value("protocol").toInt();
-        setNetwork(snapshot);
+        if (snapshot.value("locked").toBool() || !snapshot.contains("addr")) {
+            setNetwork(snapshot);
+        } else {
+            // Status emits friends and primary state before migration errors.
+            // The single-threaded helper processes this fresh probe only after
+            // finishing status, even if its output spans several socket reads.
+            candidate = snapshot;
+            probeId = HarborClient::token("mobile-check-");
+            if (!manager.probe(probeId)) {
+                rejectIdentity();
+                return;
+            }
+            verificationDeadline.start(5000);
+        }
         emit changed();
     });
     connect(&manager, &HelperManager::eventReceived, this, &AppController::receive);
@@ -100,6 +117,7 @@ void AppController::resetRequest()
 {
     deadline.stop();
     request.clear();
+    submittedName.clear();
     result.clear();
 }
 
@@ -133,9 +151,11 @@ void AppController::submit(const QString &value)
                            : tr("Use 1–18 characters.");
     } else {
         request = HarborClient::token("profile-");
-        if (manager.profileRequest(unlocking, request, value))
+        if (manager.profileRequest(unlocking, request, value)) {
+            if (!unlocking)
+                submittedName = value;
             deadline.start(10000);
-        else {
+        } else {
             request.clear();
             current = Checking;
             manager.refresh();
@@ -146,8 +166,31 @@ void AppController::submit(const QString &value)
 
 void AppController::requestClose()
 {
+    discardVerification();
     resetRequest();
     manager.shutdown();
+}
+
+void AppController::discardVerification()
+{
+    verificationDeadline.stop();
+    probeId.clear();
+    primaryClear = false;
+    candidate = {};
+    staged.clear();
+}
+
+void AppController::rejectIdentity()
+{
+    discardVerification();
+    resetRequest();
+    current = Uncertain;
+    name.clear();
+    hasNetwork = false;
+    conversation.start({}, {});
+    model.resetSession(false);
+    errorText = tr("The helper could not verify this profile.");
+    emit changed();
 }
 
 void AppController::setNetwork(const QJsonObject &snapshot)
@@ -175,10 +218,40 @@ void AppController::receive(const QJsonObject &event)
     if (!connected() || (event.contains("instance") && event.value("instance").toString() != instance))
         return;
     const bool matches = pending() && event.value("request").toString() == request;
+    if (!probeId.isEmpty()) {
+        if (type == "helper.probe") {
+            if (event.value("request") != probeId || event.value("instance") != instance)
+                return;
+            if (!primaryClear || !manager.stillVerified()) {
+                rejectIdentity();
+                return;
+            }
+            const auto snapshot = candidate;
+            const auto events = staged;
+            discardVerification();
+            setNetwork(snapshot);
+            for (const auto &item : events)
+                receive(item);
+            emit changed();
+            return;
+        }
+        if (type == "identity.primary")
+            primaryClear = !event.value("uncertain").toBool(true);
+        if (type == "friend.list.begin" || type == "friend.info" || type == "friend.list.end"
+            || type == "connection" || (type == "unread" && event.contains("key"))) {
+            // Bound the unpublished projection independently of the socket.
+            if (staged.size() >= 256 || QJsonDocument(event).toJson(QJsonDocument::Compact).size() > 4096)
+                rejectIdentity();
+            else
+                staged.append(event);
+            return;
+        }
+    }
     if (type == "snapshot") {
         // Broadcast status can revoke access. Only the authenticated handshake
         // can grant it, including after unlock.
-        if (event.value("locked").toBool() && current == Ready) {
+        if (event.value("locked").toBool() && (current == Ready || !probeId.isEmpty())) {
+            discardVerification();
             setNetwork(event);
             emit changed();
         }
@@ -187,12 +260,14 @@ void AppController::receive(const QJsonObject &event)
             name = event.value("value").toString();
             resetRequest();
             result = tr("Nickname saved.");
+            emit nicknameConfirmed();
             emit changed();
         }
     } else if (type == "identity") {
         const auto operation = event.value("op").toString();
         if (operation == "import" || operation == "recovered"
             || (operation == "unlock" && current == Locked && (matches || !pending()))) {
+            discardVerification();
             resetRequest();
             current = Checking;
             hasNetwork = false;
@@ -213,23 +288,21 @@ void AppController::receive(const QJsonObject &event)
             || code == "direct_state_migration_failed" || code == "identity_primary_uncertain"
             || code == "runtime_marker_failed" || code == "identity_guard_invalid"
             || code == "identity_missing" || code == "identity_mismatch") {
-            resetRequest();
-            current = Uncertain;
-            name.clear();
-            hasNetwork = false;
-            conversation.start({}, {});
-            model.resetSession(false);
-            errorText = tr("The helper reported a profile or runtime error.");
-            emit changed();
+            rejectIdentity();
         } else if (type == "error" && matches) {
+            // The helper persists exactly the submitted name before reporting
+            // a group sync failure. Its uncorrelated broadcast is not proof.
+            const auto localName = submittedName;
             resetRequest();
             if (current == Locked)
                 result = tr("Could not unlock. Check the passphrase and try again.");
             else if (code == "nickname_invalid")
                 result = tr("Use 1–18 characters without control characters.");
-            else if (code == "nickname_group_sync_failed")
+            else if (current == Ready && code == "nickname_group_sync_failed") {
+                name = localName;
                 result = tr("Saved locally. Group updates were not confirmed.");
-            else
+                emit nicknameConfirmed();
+            } else
                 result = tr("Could not confirm the nickname change.");
             emit changed();
         }

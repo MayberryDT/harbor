@@ -99,8 +99,18 @@ private slots:
         QCOMPARE(QJsonDocument::fromJson(reconnected->readLine()).object(), history);
     }
 
+    void restoresDraftOnlyAfterVerifiedMapping_data()
+    {
+        QTest::addColumn<QString>("slot");
+        QTest::addColumn<bool>("migration");
+        QTest::newRow("profile-one-uncertain") << "one" << false;
+        QTest::newRow("profile-two-migration") << "two" << true;
+    }
+
     void restoresDraftOnlyAfterVerifiedMapping()
     {
+        QFETCH(QString, slot);
+        QFETCH(bool, migration);
         QTemporaryDir root("/tmp/harbor-mobile-controller-XXXXXX");
         QVERIFY(root.isValid());
         const DevelopmentProfile profile{root.filePath("home"), root.filePath("state"),
@@ -120,9 +130,18 @@ private slots:
         }
         AppController app(selected);
         app.connectHelper();
-        const QString key(64, 'b');
+        const QString key(64, migration ? 'd' : 'b');
+        const QString draft = "draft-" + slot;
+        QString oldProbe;
+        bool watching = false, exposed = false;
+        connect(&app, &AppController::changed, this, [&] {
+            if (watching && (app.state() == AppController::Ready || app.contactsCurrent()
+                             || app.contactCount() || !app.chat()->draft().isEmpty()))
+                exposed = true;
+        });
         QString previous;
-        for (int cycle = 0; cycle < 2; ++cycle) {
+        for (int cycle = 0; cycle < 4; ++cycle) {
+            watching = true;
             QTRY_VERIFY(server.hasPendingConnections());
             auto *peer = server.nextPendingConnection();
             QTRY_VERIFY(peer->canReadLine());
@@ -131,19 +150,58 @@ private slots:
                 peer->write(QJsonDocument(event).toJson(QJsonDocument::Compact) + '\n');
             };
             publish({{"event", "snapshot"}, {"instance", Instance}, {"protocol", 17},
-                     {"request", status.value("id")}, {"online", true}, {"addr", QString(76, 'c')}});
+                     {"request", status.value("id")}, {"online", true}, {"addr", QString(76, migration ? 'e' : 'c')}});
             QTRY_VERIFY(app.connected());
             QVERIFY(app.chat()->draft().isEmpty());
-            const auto id = QString::number(cycle);
+            QTRY_VERIFY(peer->canReadLine());
+            QCOMPARE(QJsonDocument::fromJson(peer->readLine()).object()["op"].toString(), "identity.ready");
+            QTRY_VERIFY(peer->canReadLine());
+            const auto check = QJsonDocument::fromJson(peer->readLine()).object();
+            QCOMPARE(check.value("op").toString(), "helper.probe");
+            const auto probe = check.value("request").toString();
+            QVERIFY(!probe.isEmpty() && probe != oldProbe);
+            const auto id = QString::number(cycle + (migration ? 10 : 0));
             publish({{"event", "friend.list.begin"}, {"generation", "1"}});
             publish({{"event", "friend.info"}, {"generation", "1"}, {"id", id}, {"key", key},
-                     {"name", "Test"}, {"status", "online"}, {"online", true}});
+                     {"name", slot}, {"status", "online"}, {"online", true}});
             publish({{"event", "friend.list.end"}, {"generation", "1"}});
+            publish({{"event","unread"},{"conversation",id},{"key",key},{"count",1}});
+            peer->flush();
+            QTest::qWait(30);
+            QVERIFY(!exposed && !peer->bytesAvailable());
+            if (cycle != 2 || migration)
+                publish({{"event","identity.primary"},{"uncertain",false}});
+            publish({{"event","helper.probe"},{"request",oldProbe},{"instance",Instance}});
+            publish({{"event","helper.probe"},{"request",probe},{"instance","other"}});
+            peer->flush();
+            QTest::qWait(30);
+            QVERIFY(!exposed && !peer->bytesAvailable());
+            oldProbe = probe;
+            if (cycle == 2) {
+                if (migration)
+                    publish({{"event","error"},{"code","direct_state_migration_failed"}});
+                else
+                    publish({{"event","identity.primary"},{"uncertain",true}});
+                QTRY_COMPARE(app.state(), AppController::Uncertain);
+                publish({{"event","helper.probe"},{"request",probe},{"instance",Instance}});
+                peer->flush();
+                QTest::qWait(50);
+                QVERIFY(!exposed && !peer->bytesAvailable());
+                app.connectHelper();
+                continue;
+            }
+            watching = false;
+            publish({{"event","helper.probe"},{"request",probe},{"instance",Instance}});
+            QTRY_COMPARE(app.state(), AppController::Ready);
             QTRY_COMPARE(app.contactCount(), 1);
-            if (!cycle)
+            auto *contacts = static_cast<ContactModel *>(app.contacts());
+            QVERIFY(contacts->mappings() == (QHash<QString, QString>{{key,id}}));
+            QCOMPARE(contacts->data(contacts->index(0), ContactModel::UnreadRole).toInt(), 1);
+            if (cycle != 1) {
                 app.selectContact(0);
-            QTRY_VERIFY(peer->canReadLine());
-            peer->readLine(); // identity.ready
+                QVERIFY(app.chat()->draft().isEmpty());
+            }
+            QCOMPARE(app.selectedName(), slot);
             QTRY_VERIFY(peer->canReadLine());
             const auto request = QJsonDocument::fromJson(peer->readLine()).object();
             QCOMPARE(request.value("op").toString(), "history");
@@ -151,22 +209,26 @@ private slots:
             QCOMPARE(request.value("conversation").toString(), id);
             QVERIFY(request.value("id").toString() != previous);
             previous = request.value("id").toString();
-            if (!cycle) {
-                app.chat()->edit("draft");
+            if (cycle == 3) {
+                publish({{"event", "snapshot"}, {"instance", Instance}, {"locked", true}});
+                QTRY_COMPARE(app.contactCount(), 0);
+                QVERIFY(app.chat()->draft().isEmpty());
+            } else if (!cycle) {
+                app.chat()->edit(draft);
                 peer->disconnectFromServer();
                 QTRY_VERIFY(!app.connected());
                 QVERIFY(app.chat()->draft().isEmpty());
             } else {
-                QCOMPARE(app.chat()->draft(), "draft");
+                QCOMPARE(app.chat()->draft(), draft);
                 publish({{"event", "friend.list.begin"}, {"generation", "2"}});
                 publish({{"event", "friend.info"}, {"generation", "2"}, {"id", "bad"}});
                 QTRY_COMPARE(app.contactCount(), 0);
                 QVERIFY(app.chat()->draft().isEmpty());
                 publish({{"event", "friend.list.begin"}, {"generation", "3"}});
                 publish({{"event", "friend.info"}, {"generation", "3"}, {"id", id}, {"key", key},
-                         {"name", "Test"}, {"status", "online"}, {"online", true}});
+                         {"name", slot}, {"status", "online"}, {"online", true}});
                 publish({{"event", "friend.list.end"}, {"generation", "3"}});
-                QTRY_COMPARE(app.chat()->draft(), "draft");
+                QTRY_COMPARE(app.chat()->draft(), draft);
                 QTRY_VERIFY(peer->canReadLine());
                 const auto retry = QJsonDocument::fromJson(peer->readLine()).object();
                 QCOMPARE(retry.value("op").toString(), "history");
@@ -188,9 +250,23 @@ private slots:
                 QVERIFY(app.pending() && app.nickname().isEmpty());
                 publish({{"event","nickname"},{"value","Second"},{"request",second}});
                 QTRY_COMPARE(app.nickname(), "Second");
-                publish({{"event", "snapshot"}, {"instance", Instance}, {"locked", true}});
-                QTRY_COMPARE(app.contactCount(), 0);
-                QVERIFY(app.chat()->draft().isEmpty());
+                app.saveNickname("Local");
+                QTRY_VERIFY(peer->canReadLine());
+                const auto third = QJsonDocument::fromJson(peer->readLine()).object()["id"].toString();
+                publish({{"event","nickname"},{"value","Unrelated"}});
+                publish({{"event","error"},{"code","nickname_group_sync_failed"},{"request",second}});
+                publish({{"event","error"},{"code","nickname_group_sync_failed"},{"request",third},
+                         {"instance","other"}});
+                publish({{"event","connection"},{"state","online"}});
+                QTRY_COMPARE(app.network(), "Online");
+                QVERIFY(app.pending() && app.nickname() == "Second");
+                publish({{"event","nickname"},{"value","Local"}});
+                publish({{"event","error"},{"code","nickname_group_sync_failed"},{"request",third}});
+                QTRY_VERIFY(!app.pending());
+                QCOMPARE(app.nickname(), "Local");
+                QVERIFY(app.feedback().contains("Group updates"));
+                peer->disconnectFromServer();
+                QTRY_VERIFY(!app.connected());
             }
         }
     }

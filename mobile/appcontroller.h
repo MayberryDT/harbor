@@ -69,17 +69,26 @@ public:
 signals:
     void changed();
     void closeReady();
+    void nicknameConfirmed();
 
 private:
     friend class RenderTest;
     void submit(const QString &value);
     void resetRequest();
     void receive(const QJsonObject &event);
+    void discardVerification();
+    void rejectIdentity();
     void setNetwork(const QJsonObject &snapshot);
 
     State current = Checking;
     QString name;
     QString request;
+    QString submittedName;
+    QString probeId;
+    QJsonObject candidate;
+    QList<QJsonObject> staged;
+    QTimer verificationDeadline;
+    bool primaryClear = false;
     QString result;
     QTimer deadline;
     ContactModel model;

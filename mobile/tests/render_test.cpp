@@ -44,8 +44,25 @@ private slots:
             if (state == AppController::Ready) {
                 tabs->setProperty("currentIndex", 2);
                 nickname->setProperty("text", "Draft");
+                app.version = 17;
+                app.instance = "fixture";
+                app.receive({{"event","nickname"},{"value","Other"}});
                 emit app.changed();
                 QCOMPARE(nickname->property("text").toString(), "Draft");
+                app.request = "edit";
+                app.submittedName = "Draft";
+                app.receive({{"event","nickname"},{"value","Draft"}});
+                QVERIFY(app.pending());
+                tabs->setProperty("currentIndex", 0);
+                tabs->setProperty("currentIndex", 2);
+                QVERIFY(nickname->property("text").toString().isEmpty());
+                app.receive({{"event","error"},{"code","nickname_group_sync_failed"},{"request","edit"}});
+                QCOMPARE(nickname->property("text").toString(), "Draft");
+                tabs->setProperty("currentIndex", 0);
+                nickname->setProperty("text", "");
+                tabs->setProperty("currentIndex", 2);
+                QCOMPARE(nickname->property("text").toString(), "Draft");
+                QVERIFY(app.feedback().contains("Group updates"));
                 QVERIFY(secret->property("text").toString().isEmpty());
             } else {
                 QVERIFY(!action->isEnabled());

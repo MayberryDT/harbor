@@ -70,6 +70,7 @@ ApplicationWindow {
     }
     Connections {
         target: window.controller
+        function onNicknameConfirmed() { nickname.text = window.controller.nickname }
         function onCloseReady() { Qt.callLater(window.close) }
     }
 

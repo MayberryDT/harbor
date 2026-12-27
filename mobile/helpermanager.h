@@ -21,6 +21,8 @@ public:
     void start();
     void shutdown();
     void refresh();
+    bool probe(const QString &request) { return phase == Phase::Idle && client.probe(request); }
+    bool stillVerified() const { return client.authenticated() && client.stillVerified(); }
     bool profileRequest(bool unlocking, const QString &id, const QString &value)
     {
         return phase == Phase::Idle && client.profileRequest(unlocking, id, value);

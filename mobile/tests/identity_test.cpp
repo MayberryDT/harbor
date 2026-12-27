@@ -23,9 +23,13 @@ class IdentityTest : public QObject {
     }
 
 private slots:
-    void cancelAndInterruptedSetup()
+    void init()
     {
         QVERIFY(root.isValid());
+    }
+
+    void cancelAndInterruptedSetup()
+    {
         auto p = profile("cancel");
         for (int i = 0; i < 2; ++i) {
             AppController app(p);
@@ -114,13 +118,44 @@ private slots:
         }
     }
 
+    void isolatedContactDrafts()
+    {
+        // Reuse one stable peer across identities so a process-wide cache
+        // keyed by peer alone would incorrectly restore the previous draft.
+        const QString shared(64, 'a');
+        for (const QString slot : {"first", "second", "first"}) {
+            AppController app(profile(slot));
+            const bool first = slot == "first";
+            const QString other(64, first ? 'b' : 'c');
+            const QString handle = first ? "1" : "2";
+            auto *contacts = static_cast<ContactModel *>(app.contacts());
+            app.chat()->start(QString(64, first ? 'd' : 'e'), slot);
+            contacts->resetSession(true);
+            contacts->receive({{"event","friend.list.begin"},{"generation","1"}});
+            for (const auto &key : {shared, other})
+                contacts->receive({{"event","friend.info"},{"generation","1"},{"key",key},
+                                   {"id",key == shared ? handle : QString("0")},
+                                   {"name",slot},{"status","online"},{"online",true}});
+            contacts->receive({{"event","friend.list.end"},{"generation","1"}});
+            const QHash<QString, QString> expected{{shared,handle},{other,"0"}};
+            QVERIFY(contacts->mappings() == expected);
+            app.selectContact(contacts->rowFor(shared));
+            QVERIFY(app.chat()->draft().isEmpty());
+            const auto draft = "private draft " + slot;
+            app.chat()->edit(draft);
+            app.selectContact(contacts->rowFor(other));
+            QVERIFY(app.chat()->draft().isEmpty());
+            app.selectContact(contacts->rowFor(shared));
+            QCOMPARE(app.chat()->draft(), draft);
+        }
+    }
+
     void lockedRestart()
     {
         auto p = profile("locked");
         QVERIFY(QDir().mkdir(root.filePath("locked"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         for (const auto &dir : {p.home, p.state, p.runtime})
             QVERIFY(QDir().mkdir(dir, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        QVERIFY(root.isValid());
         // Seed an encrypted fixture through the helper's private stdin.
         QProcess helper;
         auto env = QProcessEnvironment::systemEnvironment();
