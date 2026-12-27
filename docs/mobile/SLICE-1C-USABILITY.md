@@ -157,13 +157,13 @@ were easy to read without clipping or overlap.
 
 While the user was reading older messages, one incoming message from the
 desktop left the phone’s scroll position unchanged. The **New messages**
-button appeared.
+button appeared. The desktop’s double arrows stayed dim (Delivered).
+When the user tapped **New messages**, the phone jumped to the latest
+message and the desktop’s arrows brightened (Read).
 
 ## Physical acceptance still needed
 
 Check landscape font comfort. Check long names and emoji in both orientations.
 
-Check that the desktop shows Delivered before the jump. Tap **New messages**
-and verify the latest message appears and the desktop advances to Read.
 Record outcomes only. Keep message content, names, profile data and
 screenshots private.
