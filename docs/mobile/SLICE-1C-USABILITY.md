@@ -17,8 +17,11 @@ scale can differ.
 A separate Qt Wayland probe on the Pixel measured 540 × 1104 logical
 pixels in portrait at device pixel ratio 2. Qt reported the keyboard
 hidden, an empty keyboard rectangle and zero safe-area margins. These
-values provide no toggle bounds. Open-keyboard and landscape readings
-are pending.
+values provide no toggle bounds. In landscape the same probe measured 1200 × 471
+before the keyboard opened and 1200 × 91 with the keyboard and two extra
+key rows visible. Qt still reported the input method hidden and zero
+safe-area margins. Its 1 × 21 rectangle could not describe the keyboard.
+Harbor uses the resized window without subtracting the key rows again.
 
 Harbor leaves 80 logical pixels beyond the composer row and warning,
 in addition to the edge margin. Send stays on the right of the field.
@@ -99,6 +102,24 @@ The updated render test verifies both the text and placeholder are empty
 after sending. All six mobile CTests, mobile QML lint and both architecture
 checks passed. The updated client reopened on the same disposable profile.
 The user confirmed the empty composer was blank and easy to spot.
+
+## Landscape keyboard
+
+On `4ca8d0294374`, rotating with a three-line draft left only Send and
+one draft line visible above the keyboard. The 160-pixel window minimum
+exceeded the measured height. The earlier 540 × 160 fixture missed this.
+
+The minimum height is now 72. Compact chats at least 900 pixels wide with
+less than 210 pixels of available height place Back and the contact on
+the left, history in the middle and the composer and Send on the right.
+A blocking warning temporarily replaces history and suspends read checks.
+The 1200 × 91 software-rendered fixture at the default scale checks
+non-overlapping controls, space for all three lines, the latest position
+and the trailing clearance. Longer drafts scroll within the editor.
+
+On `914adf57157b`, all six serial mobile CTests passed with no skips,
+including the new landscape case. Mobile QML lint produced no warnings.
+Both architecture checks passed.
 
 ## Physical acceptance still needed
 
