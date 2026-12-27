@@ -4,7 +4,7 @@ Harbor Mobile is a standalone Qt 6 presentation adapter for the existing Harbor 
 helper. The app displays direct contacts, presence, recent messages,
 a profile and diagnostics. The helper continues to own identity, transport, Signal
 sessions, permissions, persistence, and the authority to stop safely. [Slice 2A](SLICE-2A-IDENTITY.md)
-adds an opt-in existing-only check at native save open. The desktop plugin
+requires an existing save on unlock and supports existing-only startup. The desktop plugin
 retains its existing startup behavior.
 
 - `mobile/protocol.*` frames bounded newline-delimited JSON objects. It buffers
@@ -31,7 +31,13 @@ retains its existing startup behavior.
   and outgoing requests. Drafts and unresolved sends live in process memory.
   See [Slice 1B](SLICE-1B-MESSAGING.md) for receipt and reconnect behavior.
 - `mobile/appcontroller.*` projects connection and contact state into
-  `mobile/Main.qml`. Diagnostics distinguish local IPC from the helper's Tox
+  `mobile/Main.qml`. An unlocked snapshot starts a private verification
+  step. The helper finishes sending status, including any migration error,
+  before it processes a subsequent `helper.probe`. The controller requires
+  a clear primary state, a matching probe request and instance, and a
+  still-verified socket before releasing staged contact and unread events.
+  Failure or a five-second timeout discards the pending projection.
+  Diagnostics distinguish local IPC from the helper's Tox
   network state. Private profile paths, peer keys, invitation URLs, and raw
   helper frames are excluded from diagnostics output.
 

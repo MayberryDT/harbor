@@ -3,7 +3,8 @@
 [Issue #23](https://github.com/MayberryDT/harbor/issues/23) is the first child
 of [#4](https://github.com/MayberryDT/harbor/issues/4). The implementation starts
 at `7053274` (PR #22). The existing-only helper change is isolated in
-`7660d1c`. The mobile code and tests are in `b2610a7`.
+`7660d1c`. The first mobile implementation was tested at `b2610a7`.
+See the [review follow-up](#review-follow-up) for the current checks.
 
 ## Startup and consent
 
@@ -34,7 +35,10 @@ and production activation remain outside this slice.
   Only the helper interprets identity data. The client sets
   `HARBOR_REQUIRE_EXISTING_IDENTITY=1` for existing launches so even a save
   lost before native open cannot trigger initialization. Use the matching
-  helper build. Older helpers do not implement this environment option.
+  helper build for both CLI and mobile launches. The rebuilt helper also
+  requires a save on passphrase unlock regardless of the environment.
+  An already running older helper does not gain this protection from a
+  mobile client update.
 - The verified status handshake supplies lock state and nickname. Unlock
   submits a masked passphrase once over verified IPC, clears the field,
   and requires a new handshake before displaying contacts. A locked helper
@@ -76,7 +80,7 @@ For an unlock check use a separate disposable identity protected privately
 through the helper. The existing CLI offers `:identity protect` on the
 selected disposable profile. Never put the passphrase in a command or report.
 
-## Automated results
+## Initial automated results
 
 On 27 December 2026, the serial ARM64 build on the Pixel passed at
 `b2610a7448630b3ec8d6e063e9e1e5f89c70cfc9` with Qt 6.12.1 and the real
@@ -134,3 +138,70 @@ The initial Cancel check used a development build before the final layout
 and launcher lock changes. The subsequent Create and edit checks used the mobile source in
 `b2610a7`. The [existing production limitations](PIXEL6-VERIFICATION.md#scope-and-outstanding-verification)
 remain. The shared sanitizer suite and desktop checks were not repeated.
+
+## Review follow-up
+
+[PR #26 review](https://github.com/MayberryDT/harbor/pull/26#issuecomment-8118917785)
+covered four cases at `4e9d412`.
+
+1. **Missing save during unlock.** The original helper reproduced the
+   failure on the Pixel. After the mobile client attached to a locked
+   helper with the startup variable removed, moving the encrypted save
+   aside inside a temporary fixture allowed unlock to write a new save.
+   Native fix `aee60a0` rejects that open. The test verifies no replacement
+   before or after process exit, unchanged presence bytes, no Ready state
+   or contacts, and successful restoration and restart. The restored
+   fixture still rejects an incorrect passphrase and accepts the correct one.
+2. **Status ordering.** A clear primary event can precede a migration error.
+   Mobile now sends an instance-bound probe after the authenticated
+   snapshot. The helper processes operations serially. Its reply follows
+   the entire status response on the same socket. A fresh matching probe,
+   a clear primary result and a rechecked peer release the initial friend
+   list and unread updates. Verification expires after five seconds.
+   Disconnect, lock, error or overflow discards staged events. The split
+   IPC test monitors transient UI state and outgoing requests during
+   delayed uncertainty and migration errors, rejects old probe IDs and
+   other instances, and verifies healthy reconnect.
+3. **Partial nickname success.** Only the matching group-sync error confirms
+   the submitted local name. The broadcast alone cannot finish a save.
+   Socket tests replay the two events and unrelated replies. The render
+   test reopens Profile both before and after confirmation and checks the
+   local name and group warning.
+4. **Profile isolation.** Separate controller runs use a shared synthetic
+   peer with different handles and a second profile-specific peer. Each
+   run ends with a draft and the next starts empty. Within one session,
+   reconnect restores the draft only after a verified mapping.
+
+### Review verification on 27 December 2026
+
+The Pixel 6 ran the [serial commands above](#reproduce-on-pixel-6) at
+`59ce5fae5a0edd74bfa51daa2e2f07db1c8eb256`. The real Tox and Signal
+helper rebuilt and passed hardening. All seven mobile CTest targets
+passed, as did mobile QML lint without warnings, both architecture checks,
+CLI PTY, all 163 Python tests, no-Signal rejection and diff checks.
+For the focused reproduction, run the locked fixture after building
+`identity_test` against the selected checkout.
+
+```sh
+HARBOR_MOBILE_TEST_HELPER="$PWD/helper/omaq" "$b/identity_test" lockedRestart
+```
+
+The physical rerun used an isolated temporary `HOME` with an empty
+`.local/share` under the private build cache. Only the helper received
+a profile runtime override. The original paired profile was untouched.
+The user created a separate protected fixture through the masked local
+prompt. An incorrect passphrase cleared the field and showed an error
+without showing Contacts. A correct passphrase completed the post-unlock
+reconnect and opened empty Contacts. Diagnostics closed the app and the
+helper socket disappeared.
+
+On a second fresh profile the user confirmed that Create opened empty
+Contacts and the saved nickname remained visible after switching to
+Contacts and reopening Profile. The user closed Harbor through Diagnostics.
+
+The missing-save test used a real helper in a temporary directory.
+The delayed migration failure, primary uncertainty, stale replies and
+partial group update used synthetic IPC events. No live group was changed.
+Desktop interaction and the shared sanitizer suite were not run in this
+review pass. The [Pixel environment limitations](PIXEL6-VERIFICATION.md#scope-and-outstanding-verification)
+still apply.
