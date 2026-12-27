@@ -148,11 +148,13 @@ with the keyboard still open.
 
 With the keyboard hidden in landscape, the user confirmed that all
 Diagnostics values were readable and both buttons were accessible
-without scrolling.
+without scrolling. After rotating to portrait, the user confirmed all
+values and both buttons stayed readable, fully visible and clear of the
+keyboard toggle.
 
 ## Physical acceptance still needed
 
-Check landscape font comfort and portrait Contacts and Diagnostics.
+Check landscape font comfort and portrait Contacts.
 Check long names and emoji
 in both orientations.
 
