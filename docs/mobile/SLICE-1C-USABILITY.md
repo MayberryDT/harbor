@@ -142,9 +142,13 @@ The render test taps Back, checks that a complete contact row fits clear
 of the toggle, and reopens the chat without resizing the window.
 All six mobile CTests, mobile QML lint and both architecture checks passed.
 
+On the Pixel, the user confirmed that after tapping Back in landscape
+the complete contact row, including name and presence, was visible
+with the keyboard still open.
+
 ## Physical acceptance still needed
 
-Check the revised Contacts layout with the keyboard still open, font comfort,
+Check font comfort,
 long names, emoji, Contacts and Diagnostics in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
