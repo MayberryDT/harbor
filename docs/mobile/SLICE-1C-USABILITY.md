@@ -123,11 +123,12 @@ Both architecture checks passed. On the same build, the user rotated
 from portrait with the keyboard open and confirmed Back, the latest
 message, all three short draft lines and Send were visible together.
 One tap on Send in landscape delivered the complete three-line message
-to the desktop exactly once.
+to the desktop exactly once. The floating toggle hid the keyboard and
+reopened it on the next tap in landscape.
 
 ## Physical acceptance still needed
 
-Test Back and the keyboard toggle in landscape. Check font comfort,
+Test Back in landscape. Check font comfort,
 long names, emoji, Contacts and Diagnostics in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
