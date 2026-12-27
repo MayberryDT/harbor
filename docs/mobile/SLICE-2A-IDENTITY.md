@@ -107,9 +107,30 @@ when saving a shorter one. During this session an offscreen second mobile
 process targeting the other disposable profile exited with status 2 and
 left its root absent.
 
-Physical rotation with the keyboard, nickname persistence after restart,
-private unlock and paired chat continuity are pending. The initial Cancel
-check used a development build before the final layout and launcher-lock
-changes. The subsequent Create and edit checks used the mobile source in
+The user confirmed the nickname field and Save nickname remained usable
+with the keyboard open through landscape and portrait rotation. After
+Diagnostics → Close Harbor, the helper socket disappeared. The user
+confirmed that restarting the same profile retained the saved nickname.
+
+A separate local Qt fixture prompt created an independent test identity
+only after the user entered and repeated a disposable passphrase privately
+and selected Create. The prompt passed the protection request to the
+helper through stdin and exited before the mobile unlock test. It is a
+test utility outside the repository. The user confirmed the app masked
+and cleared an incorrect entry, reported the error and kept Contacts
+hidden. The correct entry opened empty Contacts. The app closed through
+Diagnostics and the socket disappeared.
+
+The paired `slice0b` socket was stale at intake for this check. The
+[profile probe](profile-status.py) found no live marker PID and could
+not connect. The existing CLI started the matching helper with the
+existing-only option and the original disposable home, state and runtime.
+The socket became reachable. After `:quit` the CLI exited successfully
+and the socket disappeared before the mobile launch. The user confirmed
+that the same contact and earlier messages were intact. Closing through
+Diagnostics removed the socket. No new message exchange was tested.
+
+The initial Cancel check used a development build before the final layout
+and launcher lock changes. The subsequent Create and edit checks used the mobile source in
 `b2610a7`. The [existing production limitations](PIXEL6-VERIFICATION.md#scope-and-outstanding-verification)
 remain. The shared sanitizer suite and desktop checks were not repeated.
