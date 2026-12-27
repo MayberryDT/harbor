@@ -4,7 +4,7 @@
 | --- | --- |
 | [Slice 1A foundation](SLICE-1A-FOUNDATION.md) | Completed in #19. See [Pixel checks](PIXEL6-VERIFICATION.md). |
 | [Slice 1B direct messaging](https://github.com/MayberryDT/harbor/issues/3) | Merged in #20. See [messaging evidence and limitations](SLICE-1B-MESSAGING.md). |
-| [Slice 1C usability](https://github.com/MayberryDT/harbor/issues/21) | [Check Send clearance, text and rotation on the Pixel](SLICE-1C-USABILITY.md) before #4. |
+| [Slice 1C usability](https://github.com/MayberryDT/harbor/issues/21) | [Pixel results and launcher limitations](SLICE-1C-USABILITY.md) recorded. [Draft PR #22](https://github.com/MayberryDT/harbor/pull/22) awaits maintainer review. |
 | [Slice 2 identity and invitations](https://github.com/MayberryDT/harbor/issues/4) | Exercise existing helper identity and invite interfaces with separate disposable profiles. |
 | [Lifecycle](https://github.com/MayberryDT/harbor/issues/5) and [packaging](https://github.com/MayberryDT/harbor/issues/6) | Verify lock, idle, app/window loss, network transitions, reconnect, and install/update/removal on the phone. |
 

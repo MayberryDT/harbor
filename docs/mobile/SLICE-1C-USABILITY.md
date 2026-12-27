@@ -179,10 +179,18 @@ render and conversation tests both passed with the font installed.
 After Harbor reopened, the user confirmed that the smiley was solid
 yellow and fully visible in the composer in portrait and landscape.
 
-## Physical acceptance still needed
+## Long names on the Pixel
 
-Check long names in both orientations. The offscreen fixture uses a
-synthetic 100-character contact name.
+A temporary Wayland window loaded the same `mobile/Main.qml` at the
+default scale with a synthetic 100-character name and online presence.
+It used an in-memory contact and conversation without connecting to the
+helper or changing the paired profile. The user confirmed that Contacts
+kept the name on one line with presence readable beneath it in portrait
+and landscape. Qt reported truncation at both 540 × 1104 and 1200 × 471,
+as well as at 1200 × 91 with the keyboard open.
+In the chat header, the user confirmed that the name shortened cleanly
+and both Back and online presence stayed readable in both orientations.
 
-Record outcomes only. Keep message content, names, profile data and
-screenshots private.
+The final serial run with Noto Color Emoji installed passed all six
+mobile CTests, mobile QML lint and both architecture checks on the
+application code at `78438e07df25`.
