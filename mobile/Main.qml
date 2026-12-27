@@ -429,8 +429,7 @@ ApplicationWindow {
                             background: null
                             padding: 10
                             font.pixelSize: theme.body
-                            placeholderTextColor: theme.muted
-                            placeholderText: qsTr("Message")
+                            Accessible.name: qsTr("Message")
                             textFormat: TextEdit.PlainText
                             wrapMode: TextEdit.Wrap
                             selectByMouse: true

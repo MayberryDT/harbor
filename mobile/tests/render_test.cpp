@@ -102,6 +102,8 @@ private slots:
         QTest::mouseClick(window, Qt::LeftButton, {}, center);
         QCOMPARE(writes.size(), before + 1);
         QVERIFY(chat.draft().isEmpty());
+        QVERIFY(editor->property("text").toString().isEmpty());
+        QVERIFY(editor->property("placeholderText").toString().isEmpty());
         QTest::qWait(80);
         timeline->setProperty("following", false);
         timeline->setProperty("contentY", 650);
