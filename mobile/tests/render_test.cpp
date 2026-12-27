@@ -160,6 +160,23 @@ private slots:
         QVERIFY(label && label->property("contentWidth").toReal() <= label->width());
         QVERIFY(diagnostics->property("contentWidth").toReal() <= diagnostics->width());
         tabs->setProperty("currentIndex", 0);
+
+        // Omalauncher may keep the keyboard and extra keys open after Back.
+        window->resize(1200, 91);
+        QTRY_VERIFY(back->isVisible() && window->property("sideBySide").toBool());
+        QTest::qWait(100);
+        QTest::mouseClick(window, Qt::LeftButton, {}, rect(back).center().toPoint());
+        auto *list = window->findChild<QQuickItem *>("contacts");
+        QVERIFY(list);
+        QTRY_VERIFY(list->isVisible());
+        QTest::qWait(100);
+        auto *first = list->property("currentItem").value<QQuickItem *>();
+        QVERIFY(first && first->isVisible());
+        QVERIFY(rect(list).contains(rect(first)));
+        QVERIFY(screen.contains(rect(first)));
+        QVERIFY(screen.contains(rect(tab)));
+        QTest::mouseClick(window, Qt::LeftButton, {}, rect(first).center().toPoint());
+        QTRY_VERIFY(back->isVisible());
     }
 
     void longChat()

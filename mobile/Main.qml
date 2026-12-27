@@ -42,7 +42,8 @@ ApplicationWindow {
     minimumWidth: 300
     minimumHeight: 72
     // The landscape keyboard and extra keys can leave less than 100 logical pixels.
-    readonly property bool sideBySide: compact && width >= 900 && height - keyboardOverlap < 210
+    readonly property bool shortLandscape: width >= 900 && height - keyboardOverlap < 210
+    readonly property bool sideBySide: compact && shortLandscape
     readonly property bool compact: width > height && tabs.currentIndex === 0
         && controller.selectedName.length > 0 && (InputMethod.visible || height < 320 || editor.activeFocus)
     visible: true
@@ -99,10 +100,13 @@ ApplicationWindow {
         }
     }
 
-    header: TabBar {
+    // The launcher can leave its keyboard open when returning to Contacts.
+    TabBar {
         id: tabs
         objectName: "tabs"
         visible: !window.compact
+        width: window.shortLandscape ? 320 : parent.width
+        y: window.shortLandscape ? Math.max(0, (parent.height - window.keyboardOverlap - height) / 2) : 0
         NavigationTab { text: qsTr("Contacts") }
         NavigationTab { objectName: "diagnosticsTab"; text: qsTr("Diagnostics") }
     }
@@ -121,7 +125,10 @@ ApplicationWindow {
 
     StackLayout {
         anchors.fill: parent
-        anchors.margins: window.compact ? 2 : theme.gap
+        anchors.margins: window.compact || window.shortLandscape ? 2 : theme.gap
+        anchors.topMargin: tabs.visible && !window.shortLandscape ? tabs.height + theme.gap : anchors.margins
+        anchors.leftMargin: tabs.visible && window.shortLandscape ? tabs.width + theme.gap : anchors.margins
+        anchors.rightMargin: tabs.visible && window.shortLandscape ? window.keyboardClearance : anchors.margins
         anchors.bottomMargin: Math.max(anchors.margins, window.keyboardOverlap)
         currentIndex: tabs.currentIndex
 
@@ -129,6 +136,7 @@ ApplicationWindow {
 
             ListView {
                 id: contacts
+                objectName: "contacts"
                 visible: window.controller.selectedName.length === 0
                 Layout.fillHeight: true
                 Layout.fillWidth: true
