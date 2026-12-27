@@ -105,7 +105,10 @@ env HARBOR_HOME="$p/home" HARBOR_STATE="$p/state" XDG_RUNTIME_DIR="$p/runtime" \
 At `ac629e257347756af4ac898affdbe7eb55d70385`, the ARM64 Pixel build
 with Qt 6.12.1 passed helper hardening, the seven CTest targets and mobile
 QML lint with no warnings. Both architecture checks, CLI PTY, 163 Python
-tests and no-Signal rejection passed during implementation.
+tests and no-Signal rejection passed. The Python suite passed initially
+and on final rerun. One intervening run failed the CLI theme reload test.
+Running that single test ten times on unchanged dc4062f reproduced two
+failures and eight passes.
 
 - Real helper and mobile controller fixtures checked the default day and
   five-minute lifetime, approval policy, reconnect and redisplay,
@@ -140,6 +143,12 @@ tests and no-Signal rejection passed during implementation.
   branch and a separate `dc4062f` build. The fixture uses chmod 400 to
   force a failed write. A separate disposable file remained writable after
   that mode change here. The later receipt checks therefore remain open.
+- `sh tests/direct-invite-fingerprint.sh`, `sh tests/nonblocking-invite.sh`
+  and `sh tests/redeem-feedback.sh` passed. `sh tests/protocol-compat.sh`
+  initially lacked Quickshell. With private Quickshell 0.3.2 the fixture
+  timed out as incompatible on both this branch and unchanged `dc4062f`.
+  It expects acceptance of protocol 7 while Service.qml requires 17.
+  Quickshell warned about its Qt 6.12.0 build on the 6.12.1 runtime.
 
 ## Physical evidence
 
@@ -153,9 +162,25 @@ Pixel to desktop with the standard policy succeeded. Dennis confirmed Copy,
 a temporary waiting-for-acceptance message in the desktop CLI, a Friend 0
 entry on each side and successful messages in both directions. No approval
 was reported. The CLI wording can be misleading for bearer links.
+After closing and reopening the same temporary Pixel home with the
+reviewed build, Dennis confirmed the contact and earlier messages were
+still visible. The helper socket disappeared on clean close before
+starting a second, fresh temporary home.
 
-Pending physical checks include desktop to Pixel paste with fresh peers,
-restricted approval and mismatch, revocation and expiration,
-keyboard-open rotation, restart and two-way messaging. Use one fresh pair
-for each new exchange. On a mismatch, decline and stop. Report observations
-only. Keep any screenshots, links, identities and codes private.
+Desktop to Pixel used two fresh fixtures. Dennis confirmed the desktop
+invitation could be pasted on Pixel, the desktop accepted the request and
+messages arrived in both directions. This exercised CLI-issued approval
+consent with the reviewed mobile build.
+
+After a second Pixel restart Dennis exercised redemption and simulated
+mismatch. Dennis confirmed that declining cleared the request on Pixel,
+preserved the original chat and added no new contact. The new desktop
+receiver showed Friend 0 offline and the pair
+could not exchange messages. That is consistent with a local addition
+without remote acceptance. The desktop receives no explicit decline
+event, so offline status by itself cannot prove a decline.
+
+Physical checks awaiting separate confirmation include full safety code
+comparison, cancellation, revocation, wall-clock expiry and keyboard-open
+rotation. On a mismatch, decline and stop. Report observations only.
+Keep links, identities and codes private.
