@@ -864,7 +864,9 @@ struct omaq_tox *omaq_tox_open(const char *home, const char *pass, int *err_out)
 	tox_options_set_hole_punching_enabled(opt, false);
 	save_path(home, path, sizeof(path));
 	save_fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
-	if (save_fd < 0 && errno != ENOENT)
+	/* An existing-only caller must never initialize a new identity, even
+	 * if the save disappears after preflight or while awaiting unlock. */
+	if (save_fd < 0 && (errno != ENOENT || getenv("HARBOR_REQUIRE_EXISTING_IDENTITY")))
 		goto savedata_fail;
 	if (save_fd >= 0) {
 		loaded_savedata = 1;
