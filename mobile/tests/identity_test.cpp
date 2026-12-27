@@ -23,6 +23,68 @@ class IdentityTest : public QObject {
     }
 
 private slots:
+    void invitations()
+    {
+        const auto a = profile("issuer");
+        const auto b = profile("recipient");
+        AppController issuer(a), recipient(b);
+        for (auto *app : {&issuer, &recipient}) {
+            app->connectHelper();
+            app->createIdentity();
+            QTRY_COMPARE_WITH_TIMEOUT(app->state(), AppController::Ready, 12000);
+            QVERIFY(app->invites()->available() && app->invites()->standard());
+        }
+        auto *out = issuer.invites();
+        auto *in = recipient.invites();
+        out->create(false, false);
+        out->create(true, true);
+        QTRY_VERIFY(!out->busy() && !out->link().isEmpty());
+        QVERIFY(out->policy().contains("Anyone"));
+        const auto original = out->link();
+        const auto ttl = [](const QString &s) {
+            return s.section("&e=", 1).section('&', 0, 0).toLongLong() - QDateTime::currentSecsSinceEpoch();
+        };
+        QVERIFY(ttl(original) > 86380 && ttl(original) <= 86400);
+        bool cleared = false;
+        connect(out, &Invitations::changed, this, [&] { cleared |= out->link().isEmpty(); });
+        issuer.connectHelper();
+        QTRY_VERIFY(cleared && issuer.state() == AppController::Ready && out->link() == original);
+        out->revoke(true, true, true);
+        QTRY_VERIFY(!out->busy() && !out->link().isEmpty() && out->link() != original);
+        QVERIFY(out->policy().contains("approval"));
+        const auto link = out->link();
+        QVERIFY(ttl(link) > 280 && ttl(link) <= 300);
+        in->redeem("malformed");
+        QTRY_VERIFY(!in->busy() && in->feedback().contains("Invalid"));
+        in->redeem(link.section("&k=", 0, 0) + "&k=group&g=" + QString(64,'a') + "&r=member");
+        QTRY_VERIFY(!in->busy() && in->feedback().contains("Group"));
+        in->redeem(link.section("&e=", 0, 0) + "&e=1&k=" + link.section("&k=", 1));
+        QTRY_VERIFY(!in->busy() && in->feedback().contains("expired"));
+        QCOMPARE(recipient.contactCount(), 0);
+        in->redeem(QString(link).replace("harbor:", "omaq:"));
+        in->redeem(original);
+        QTRY_VERIFY(!in->busy() && recipient.contactCount() == 1);
+        QVERIFY(!recipient.selectedName().isEmpty() && !in->receivedCode().isEmpty());
+        recipient.selectContact(-1);
+        in->redeem(link);
+        QTRY_VERIFY(!in->busy() && !recipient.selectedName().isEmpty());
+        QCOMPARE(recipient.contactCount(), 1);
+        QString changed = link;
+        changed.back() = changed.back() == 'a' ? 'b' : 'a';
+        recipient.selectContact(-1);
+        in->redeem(changed);
+        QTRY_VERIFY(!in->busy() && in->feedback().contains("changed"));
+        QVERIFY(recipient.selectedName().isEmpty());
+        closeApp(recipient, b);
+        closeApp(issuer, a);
+        AppController restarted(b);
+        restarted.connectHelper();
+        QTRY_COMPARE_WITH_TIMEOUT(restarted.state(), AppController::Ready, 12000);
+        QCOMPARE(restarted.contactCount(), 1);
+        QVERIFY(!restarted.invites()->busy() && restarted.invites()->link().isEmpty());
+        closeApp(restarted, b);
+    }
+
     void init()
     {
         QVERIFY(root.isValid());

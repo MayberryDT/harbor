@@ -241,3 +241,13 @@ bool HarborClient::profileRequest(bool unlocking, const QString &id, const QStri
         && send({{"op", unlocking ? "identity.unlock" : "nickname.set"}, {"id", id},
                  {unlocking ? "passphrase" : "nickname", value}});
 }
+
+bool HarborClient::invitationRequest(const QJsonObject &request)
+{
+    const auto op = request.value("op").toString();
+    const bool direct = request.value("kind") == "direct";
+    return verified && stillVerified()
+        && ((direct && (op == "invite.create" || op == "invite.revoke" || op == "invite.redeem"))
+            || (op == "contact.decide" && request.contains("key") && request.contains("payload")))
+        && send(request);
+}

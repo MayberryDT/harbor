@@ -1,5 +1,6 @@
 #include "appcontroller.h"
 #include <QQmlApplicationEngine>
+#include <QClipboard>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtTest>
@@ -19,7 +20,65 @@ private slots:
     void initTestCase()
     {
         qmlRegisterUncreatableType<AppController>("Harbor.Mobile", 1, 0, "AppController", "fixture");
+        qmlRegisterAnonymousType<Invitations>("Harbor.Mobile", 1);
         qmlRegisterAnonymousType<Conversation>("Harbor.Mobile", 1);
+    }
+
+    void invitationLayout()
+    {
+        AppController app({});
+        app.current = AppController::Ready;
+        app.invites()->start({{"guardedDirectInvites",true},{"addr",QString(76,'a')}});
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"controller", QVariant::fromValue(&app)}});
+        engine.load(QUrl::fromLocalFile(HARBOR_MAIN_QML));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        auto item = [window](const char *name) { return window->findChild<QQuickItem *>(name); };
+        auto bounds = [](QQuickItem *i) { return i->mapRectToScene(QRectF(QPointF(), i->size())); };
+        auto *field = item("invitationInput");
+        auto *add = item("redeem");
+        QVERIFY(field && add && item("addContact") && item("useInvitation"));
+        QTest::qWait(100);
+        QTest::mouseClick(window, Qt::LeftButton, {}, bounds(item("addContact")).center().toPoint());
+        QTRY_VERIFY(item("useInvitation")->isVisible());
+        QTest::qWait(100);
+        QTest::mouseClick(window, Qt::LeftButton, {}, bounds(item("useInvitation")).center().toPoint());
+        QTRY_VERIFY(field->isVisible());
+        QVERIFY(!add->isEnabled());
+        if (QGuiApplication::platformName() == "offscreen") {
+            auto *clipboard = QGuiApplication::clipboard();
+            clipboard->setText("fixture");
+            QTest::qWait(100);
+            QVERIFY(field->property("text").toString().isEmpty());
+            QTest::mouseClick(window, Qt::LeftButton, {}, bounds(item("pasteInvitation")).center().toPoint());
+            QTRY_VERIFY(field->property("text").toString() == "fixture");
+        } else {
+            field->setProperty("text", "fixture");
+        }
+        field->forceActiveFocus();
+        for (const QSize size : {QSize(300,540), QSize(1200,91)}) {
+            window->resize(size);
+            QTest::qWait(150);
+            QRectF usable(0, 0, size.width() - (size.height() < 100 ? 80 : 0), size.height());
+            QVERIFY(add->isEnabled() && usable.contains(bounds(add)));
+            QVERIFY(field->width() >= 120 && usable.contains(bounds(field)));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!field->isVisible() && field->property("text").toString().isEmpty());
+        QVERIFY(!app.invites()->busy());
+        if (QGuiApplication::platformName() == "offscreen") {
+            window->resize(300, 540);
+            app.invites()->receive({{"event","invite"},{"op","status"},{"url","synthetic&k=direct&"},
+                                    {"expires",QDateTime::currentSecsSinceEpoch()+60}});
+            for (auto name : {"addContact", "shareInvitation", "copyInvitation"}) {
+                QTest::qWait(100);
+                QVERIFY(item(name) && item(name)->isVisible());
+                QVERIFY(QGuiApplication::clipboard()->text() == "fixture");
+                QTest::mouseClick(window, Qt::LeftButton, {}, bounds(item(name)).center().toPoint());
+            }
+            QTRY_VERIFY(QGuiApplication::clipboard()->text() == app.invites()->link());
+        }
     }
 
     void profileLayout()

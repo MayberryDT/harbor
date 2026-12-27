@@ -33,6 +33,95 @@ bool writeMarker(const QString &state, int version = 17, pid_t pid = getpid())
 class ClientTest : public QObject {
     Q_OBJECT
 private slots:
+    void invitationTimeout()
+    {
+        int attempts = 0;
+        Invitations flow([&](const QJsonObject &) { ++attempts; return true; });
+        const QJsonObject status{{"addr",QString(76,'a')},{"guardedDirectInvites",true}};
+        QSignalSpy refresh(&flow, &Invitations::reconcile);
+        flow.start(status);
+        flow.create(true, false);
+        QTRY_COMPARE_WITH_TIMEOUT(refresh.size(), 1, 12000);
+        QVERIFY(!flow.available() && !flow.busy());
+        flow.start(status);
+        QVERIFY(flow.unconfirmed() && !flow.feedback().isEmpty());
+        QCOMPARE(attempts, 1);
+    }
+
+    void consentAndCorrelation()
+    {
+        QList<QJsonObject> writes;
+        Invitations flow([&](const QJsonObject &op) { writes.append(op); return true; });
+        QSignalSpy opens(&flow, &Invitations::openContact);
+        const QString self(64, 'a'), peer(64, 'b');
+        QJsonObject status{{"addr",self + QString(12,'0')}};
+        flow.start(status);
+        flow.redeem("input");
+        QVERIFY(writes.isEmpty());
+        status.insert("guardedDirectInvites", true);
+        flow.start(status);
+        flow.create(false, false);
+        QVERIFY(writes.isEmpty());
+        flow.create(true, false);
+        QVERIFY(writes.size() == 1 && !writes.first().contains("accept"));
+        QJsonObject link{{"event","invite"},{"op","create"},{"url","fixture&k=direct&"},
+                         {"expires",QDateTime::currentSecsSinceEpoch()+300},
+                         {"request",writes.first().value("request")}};
+        flow.receive(link);
+        QVERIFY(!flow.busy() && flow.policy().contains("approval"));
+        const auto code = QString("aaaa ").repeated(15) + "aaaa / " + QString("bbbb ").repeated(15) + "bbbb";
+        QJsonObject claim{{"event","request"},{"kind","direct"},{"key",peer},{"safety",code}};
+        flow.receive(claim);
+        flow.mismatch();
+        flow.decide(true);
+        QVERIFY(flow.conflict() && writes.size() == 2);
+        flow.decide(false);
+        flow.decide(false);
+        QVERIFY(writes.size() == 2 && writes.last()["key"] == peer && !writes.last()["accept"].toBool());
+        flow.receive({{"event","contact.decided"},{"request","stale"},{"ok",true}});
+        QVERIFY(flow.busy());
+        flow.receive({{"event","invite"},{"op","clear"},{"url",""},{"expires",0}});
+        flow.receive({{"event","contact.decided"},{"request",writes.last()["id"]},{"ok",true}});
+        QVERIFY(!flow.busy() && flow.safety().isEmpty());
+        status.insert("bearerInvites",true);
+        flow.start(status);
+        link.remove("request");
+        link.insert("op","status");
+        flow.receive(link);
+        flow.revoke(true,false,true);
+        QVERIFY(writes.size() == 3 && writes.last()["op"] == "invite.revoke");
+        flow.receive({{"event","invite"},{"op","revoke"},{"url",""},{"expires",0},
+                      {"request",writes.last()["request"]}});
+        QVERIFY(writes.size() == 4 && writes.last()["accept"].toBool());
+        flow.start(status);
+        flow.receive(link);
+        flow.receive(claim);
+        flow.receive({{"event","request.conflict"},{"kind","direct"},{"key",QString(64,'c')}});
+        flow.decide(true);
+        QVERIFY(flow.conflict() && writes.size() == 4);
+        flow.start(status);
+        flow.redeem("input");
+        flow.redeem("input");
+        QVERIFY(writes.size() == 5 && writes.last()["kind"] == "direct");
+        claim.insert("event","invite.redeemed");
+        claim.insert("request","old");
+        flow.receive(claim);
+        flow.mapped({{peer,"1"}});
+        QVERIFY(opens.isEmpty());
+        claim.insert("request",writes.last()["id"]);
+        flow.receive(claim);
+        flow.mapped({{QString(64,'c'),"1"}});
+        QVERIFY(opens.isEmpty());
+        flow.mapped({{peer,"2"}});
+        QVERIFY(opens.size() == 1 && opens.first().first() == peer);
+        flow.receive(link);
+        flow.receive({{"event","request"},{"kind","direct"},{"key",peer},{"safety",code}});
+        flow.decide(true);
+        QVERIFY(flow.receivedCode().isEmpty());
+        flow.start();
+        QVERIFY(flow.receivedCode().isEmpty() && !flow.available());
+    }
+
     void repeatedStartPreservesHandshakeDeadlineAndRecovers()
     {
         QTemporaryDir root("/tmp/harbor-mobile-client-XXXXXX");
@@ -150,7 +239,7 @@ private slots:
                 peer->write(QJsonDocument(event).toJson(QJsonDocument::Compact) + '\n');
             };
             publish({{"event", "snapshot"}, {"instance", Instance}, {"protocol", 17},
-                     {"request", status.value("id")}, {"online", true}, {"addr", QString(76, migration ? 'e' : 'c')}});
+                     {"guardedDirectInvites",true},{"request", status.value("id")}, {"online", true}, {"addr", QString(76, migration ? 'e' : 'c')}});
             QTRY_VERIFY(app.connected());
             QVERIFY(app.chat()->draft().isEmpty());
             QTRY_VERIFY(peer->canReadLine());
@@ -161,6 +250,11 @@ private slots:
             const auto probe = check.value("request").toString();
             QVERIFY(!probe.isEmpty() && probe != oldProbe);
             const auto id = QString::number(cycle + (migration ? 10 : 0));
+            publish({{"event","invite"},{"op","status"},{"url","test&k=direct&"},
+                     {"expires",QDateTime::currentSecsSinceEpoch()+120}});
+            const QString one = migration ? "dddd" : "bbbb", two = migration ? "eeee" : "cccc";
+            publish({{"event","request"},{"kind","direct"},{"key",key},
+                     {"safety",(one+" ").repeated(15)+one+" / "+(two+" ").repeated(15)+two}});
             publish({{"event", "friend.list.begin"}, {"generation", "1"}});
             publish({{"event", "friend.info"}, {"generation", "1"}, {"id", id}, {"key", key},
                      {"name", slot}, {"status", "online"}, {"online", true}});
@@ -168,14 +262,14 @@ private slots:
             publish({{"event","unread"},{"conversation",id},{"key",key},{"count",1}});
             peer->flush();
             QTest::qWait(30);
-            QVERIFY(!exposed && !peer->bytesAvailable());
+            QVERIFY(!exposed && !peer->bytesAvailable() && app.invites()->safety().isEmpty());
             if (cycle != 2 || migration)
                 publish({{"event","identity.primary"},{"uncertain",false}});
             publish({{"event","helper.probe"},{"request",oldProbe},{"instance",Instance}});
             publish({{"event","helper.probe"},{"request",probe},{"instance","other"}});
             peer->flush();
             QTest::qWait(30);
-            QVERIFY(!exposed && !peer->bytesAvailable());
+            QVERIFY(!exposed && !peer->bytesAvailable() && app.invites()->safety().isEmpty());
             oldProbe = probe;
             if (cycle == 2) {
                 if (migration)
@@ -186,7 +280,7 @@ private slots:
                 publish({{"event","helper.probe"},{"request",probe},{"instance",Instance}});
                 peer->flush();
                 QTest::qWait(50);
-                QVERIFY(!exposed && !peer->bytesAvailable());
+                QVERIFY(!exposed && !peer->bytesAvailable() && app.invites()->safety().isEmpty());
                 app.connectHelper();
                 continue;
             }
@@ -194,6 +288,7 @@ private slots:
             publish({{"event","helper.probe"},{"request",probe},{"instance",Instance}});
             QTRY_COMPARE(app.state(), AppController::Ready);
             QTRY_COMPARE(app.contactCount(), 1);
+            QVERIFY(!app.invites()->safety().isEmpty());
             auto *contacts = static_cast<ContactModel *>(app.contacts());
             QVERIFY(contacts->mappings() == (QHash<QString, QString>{{key,id}}));
             QCOMPARE(contacts->data(contacts->index(0), ContactModel::UnreadRole).toInt(), 1);

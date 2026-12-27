@@ -7,9 +7,22 @@
 AppController::AppController(DevelopmentProfile profile)
     : manager(std::move(profile)),
       conversation([this](const QJsonObject &request) { return manager.chatRequest(request); }),
+      invitations([this](const QJsonObject &op) {
+          return current == Ready && hasNetwork && manager.invitationRequest(op);
+      }),
       helperText(tr("Checking")),
       ipcText(tr("Disconnected")), networkText(tr("Unknown"))
 {
+    connect(&invitations, &Invitations::reconcile, this, [this] {
+        current = Checking;
+        hasNetwork = false;
+        manager.refresh();
+        emit changed();
+    });
+    connect(&invitations, &Invitations::openContact, this, [this](const QString &key) {
+        if (current == Ready && model.current() && model.rowFor(key) >= 0)
+            selectContact(model.rowFor(key));
+    });
     verificationDeadline.setSingleShot(true);
     connect(&verificationDeadline, &QTimer::timeout, this, &AppController::rejectIdentity);
     deadline.setSingleShot(true);
@@ -173,6 +186,8 @@ void AppController::requestClose()
 
 void AppController::discardVerification()
 {
+    profileKey.clear();
+    invitations.start();
     verificationDeadline.stop();
     probeId.clear();
     primaryClear = false;
@@ -208,8 +223,10 @@ void AppController::setNetwork(const QJsonObject &snapshot)
     networkText = locked ? tr("Identity locked")
                          : !hasNetwork ? tr("Unavailable")
                                        : online.toBool() ? tr("Online") : tr("Connecting");
+    invitations.start(hasNetwork ? snapshot : QJsonObject());
     model.resetSession(hasNetwork);
-    conversation.start(hasNetwork ? addr.left(64).toLower() : QString(), instance);
+    profileKey = hasNetwork ? addr.left(64).toLower() : QString();
+    conversation.start(profileKey, instance);
 }
 
 void AppController::receive(const QJsonObject &event)
@@ -217,6 +234,14 @@ void AppController::receive(const QJsonObject &event)
     const auto type = event.value("event").toString();
     if (!connected() || (event.contains("instance") && event.value("instance").toString() != instance))
         return;
+    if (type == "snapshot" && event.contains("addr") && !event.value("locked").toBool()
+        && (current == Ready || !probeId.isEmpty())) {
+        const auto expected = probeId.isEmpty() ? profileKey : candidate.value("addr").toString().left(64).toLower();
+        if (event.value("addr").toString().left(64).toLower() != expected) {
+            rejectIdentity();
+            return;
+        }
+    }
     const bool matches = pending() && event.value("request").toString() == request;
     if (!probeId.isEmpty()) {
         if (type == "helper.probe") {
@@ -238,6 +263,7 @@ void AppController::receive(const QJsonObject &event)
         if (type == "identity.primary")
             primaryClear = !event.value("uncertain").toBool(true);
         if (type == "friend.list.begin" || type == "friend.info" || type == "friend.list.end"
+            || type == "invite" || type == "request" || type == "request.conflict"
             || type == "connection" || (type == "unread" && event.contains("key"))) {
             // Bound the unpublished projection independently of the socket.
             if (staged.size() >= 256 || QJsonDocument(event).toJson(QJsonDocument::Compact).size() > 4096)
@@ -246,6 +272,11 @@ void AppController::receive(const QJsonObject &event)
                 staged.append(event);
             return;
         }
+    }
+    if (current == Ready && hasNetwork) {
+        invitations.receive(event);
+        if (type == "contact.decided" && model.current())
+            invitations.mapped(model.mappings());
     }
     if (type == "snapshot") {
         // Broadcast status can revoke access. Only the authenticated handshake
@@ -309,5 +340,7 @@ void AppController::receive(const QJsonObject &event)
     } else if (hasNetwork) {
         model.receive(event);
         conversation.receive(event);
+        if (type == "friend.list.end" && model.current())
+            invitations.mapped(model.mappings());
     }
 }

@@ -29,6 +29,7 @@ public:
     bool authenticated() const { return verified; }
     HelperMarker marker() const { return peer; }
     bool stillVerified() const;
+    bool invitationRequest(const QJsonObject &request);
     bool chatRequest(const QJsonObject &request);
     bool profileRequest(bool unlocking, const QString &id, const QString &value);
     bool probe(const QString &request);

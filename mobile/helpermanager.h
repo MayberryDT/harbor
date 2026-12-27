@@ -27,6 +27,7 @@ public:
     {
         return phase == Phase::Idle && client.profileRequest(unlocking, id, value);
     }
+    bool invitationRequest(const QJsonObject &request) { return phase == Phase::Idle && client.invitationRequest(request); }
     bool chatRequest(const QJsonObject &request) { return phase == Phase::Idle && client.chatRequest(request); }
 
 signals:
