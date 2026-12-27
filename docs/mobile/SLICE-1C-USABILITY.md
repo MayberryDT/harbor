@@ -126,9 +126,25 @@ One tap on Send in landscape delivered the complete three-line message
 to the desktop exactly once. The floating toggle hid the keyboard and
 reopened it on the next tap in landscape.
 
+## Returning to Contacts
+
+On `914adf57157b`, the user confirmed Back returned to Contacts in
+landscape. The contact row was clipped because the Android keyboard
+stayed open despite Qt’s hide request.
+Omalauncher 1.22.0 tracks the
+[Wayland cursor](https://github.com/SimonSchubert/omalauncher/blob/v1.22.0/app/src/main/kotlin/dev/omalauncher/wayland/TextInput.kt)
+separately from its Android keyboard. Use the floating toggle to dismiss it.
+
+The offscreen 1200 × 91 check reproduced a clipped contact row with
+only 27 pixels left for the list. Revision `78438e07df25` moves the two
+tabs to the left of Contacts and Diagnostics in short landscape windows.
+The render test taps Back, checks that a complete contact row fits clear
+of the toggle, and reopens the chat without resizing the window.
+All six mobile CTests, mobile QML lint and both architecture checks passed.
+
 ## Physical acceptance still needed
 
-Test Back in landscape. Check font comfort,
+Check the revised Contacts layout with the keyboard still open, font comfort,
 long names, emoji, Contacts and Diagnostics in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
