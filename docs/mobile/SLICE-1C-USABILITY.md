@@ -152,7 +152,8 @@ without scrolling.
 
 ## Physical acceptance still needed
 
-Check Contacts and Diagnostics in portrait. Check long names and emoji
+Check landscape font comfort and portrait Contacts and Diagnostics.
+Check long names and emoji
 in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
