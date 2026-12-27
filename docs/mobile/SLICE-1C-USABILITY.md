@@ -146,10 +146,14 @@ On the Pixel, the user confirmed that after tapping Back in landscape
 the complete contact row, including name and presence, was visible
 with the keyboard still open.
 
+With the keyboard hidden in landscape, the user confirmed that all
+Diagnostics values were readable and both buttons were accessible
+without scrolling.
+
 ## Physical acceptance still needed
 
-Check font comfort,
-long names, emoji, Contacts and Diagnostics in both orientations.
+Check Contacts and Diagnostics in portrait. Check long names and emoji
+in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
 and Delivered followed by Read after viewing.
