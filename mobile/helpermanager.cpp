@@ -34,6 +34,22 @@ bool absent(const QString &path)
     return lstat(QFile::encodeName(path).constData(), &info) < 0 && errno == ENOENT;
 }
 
+bool validHelper(const QString &path)
+{
+    const QFileInfo binary(path);
+    return binary.isAbsolute() && binary.canonicalFilePath() == path
+        && binary.isFile() && binary.isExecutable() && binary.ownerId() == geteuid()
+        && !(binary.permissions() & (QFileDevice::WriteGroup | QFileDevice::WriteOther));
+}
+
+bool privateFile(const QString &path)
+{
+    struct stat info {};
+    return lstat(QFile::encodeName(path).constData(), &info) == 0
+        && S_ISREG(info.st_mode) && info.st_uid == geteuid() && info.st_nlink == 1
+        && (info.st_mode & 0777) == 0600 && info.st_size > 0;
+}
+
 int privateLockFile(const QString &path, bool create)
 {
     const int fd = open(QFile::encodeName(path).constData(),
@@ -137,11 +153,48 @@ void HelperManager::releasePresence()
     closeFd(presenceFd);
 }
 
+HelperManager::ProfileState HelperManager::inspect() const
+{
+    const auto root = QFileInfo(profile.home).absolutePath();
+    if (!validHelper(profile.helper))
+        return ProfileState::Unavailable;
+    if (profile.allowCreation && absent(root)
+        && QFileInfo(root).dir().canonicalPath() == QFileInfo(root).absolutePath())
+        return ProfileState::Fresh;
+    if (!privateDir(root) || !privateDir(profile.home) || !privateDir(profile.state)
+        || !privateDir(profile.runtime) || !privateFile(profile.home + "/tox.save")
+        || !privateFile(profile.state + "/identity-presence")
+        || !absent(profile.state + "/identity-primary-uncertain")
+        || !absent(profile.state + "/identity-primary-ack.txn"))
+        return ProfileState::Uncertain;
+    return ProfileState::Existing;
+}
+
+void HelperManager::create()
+{
+    if (phase != Phase::Idle || client.authenticated())
+        return;
+    // Claim a previously absent root exclusively. Never resume an incomplete
+    // directory as a new profile, even after an interrupted first launch.
+    const auto root = QFileInfo(profile.home).absolutePath();
+    if (inspect() != ProfileState::Fresh
+        || mkdir(QFile::encodeName(root).constData(), 0700) != 0
+        || mkdir(QFile::encodeName(profile.home).constData(), 0700) != 0
+        || mkdir(QFile::encodeName(profile.state).constData(), 0700) != 0
+        || mkdir(QFile::encodeName(profile.runtime).constData(), 0700) != 0) {
+        emit statusChanged(tr("Unavailable"), tr("Disconnected"), tr("Could not start setup. Check the profile."));
+        return;
+    }
+    creationRequested = true;
+    start();
+}
+
 void HelperManager::start()
 {
     if (phase != Phase::Idle || client.authenticated())
         return;
     if (!registerPresence()) {
+        creationRequested = false;
         emit statusChanged(tr("Unavailable"), tr("Disconnected"),
                            tr("The development profile or its client lock is unavailable."));
         return;
@@ -183,10 +236,9 @@ bool HelperManager::launchIfAbsent()
             return false;
         }
     }
-    const QFileInfo binary(profile.helper);
-    if (!binary.isAbsolute() || binary.canonicalFilePath() != profile.helper
-        || !binary.isFile() || !binary.isExecutable() || binary.ownerId() != geteuid()
-        || (binary.permissions() & (QFileDevice::WriteGroup | QFileDevice::WriteOther))) {
+    const bool creating = creationRequested;
+    creationRequested = false;
+    if (!validHelper(profile.helper) || (!creating && inspect() != ProfileState::Existing)) {
         closeFd(startupFd);
         return false;
     }
@@ -194,6 +246,10 @@ bool HelperManager::launchIfAbsent()
     startedInCycle = true;
     launchNonce = HarborClient::token("mobile-launch-");
     auto environment = QProcessEnvironment::systemEnvironment();
+    if (creating)
+        environment.remove("HARBOR_REQUIRE_EXISTING_IDENTITY");
+    else
+        environment.insert("HARBOR_REQUIRE_EXISTING_IDENTITY", "1");
     environment.insert("HARBOR_HOME", profile.home);
     environment.insert("HARBOR_STATE", profile.state);
     environment.insert("OMAQ_HOME", profile.home);
@@ -216,6 +272,7 @@ bool HelperManager::launchIfAbsent()
 
 void HelperManager::onReady(const QJsonObject &snapshot)
 {
+    creationRequested = false;
     closeFd(startupFd);
     retries = 0;
     startedInCycle = false;
@@ -256,6 +313,7 @@ void HelperManager::onFailure(HarborClient::Failure kind)
         timer.start(qMin(200 << retries, 2000));
         ++retries;
     } else {
+        creationRequested = false;
         closeFd(startupFd);
     }
 

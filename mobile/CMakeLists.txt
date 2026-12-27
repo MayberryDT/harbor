@@ -23,6 +23,12 @@ add_test(NAME client_test COMMAND client_test)
 set(HARBOR_TEST_HELPER "" CACHE FILEPATH "Built Harbor helper for disposable integration tests")
 if(HARBOR_TEST_HELPER)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(identity_test tests/identity_test.cpp appcontroller.cpp)
+    target_compile_definitions(identity_test PRIVATE HARBOR_SOURCE_REVISION="fixture")
+    target_link_libraries(identity_test PRIVATE harbor_client Qt6::Test Qt6::Qml)
+    add_test(NAME identity_test COMMAND identity_test)
+    set_tests_properties(identity_test PROPERTIES
+        ENVIRONMENT "HARBOR_MOBILE_TEST_HELPER=${HARBOR_TEST_HELPER}" TIMEOUT 100)
     add_executable(helper_test tests/helper_test.cpp)
     target_link_libraries(helper_test PRIVATE harbor_client Qt6::Test)
     target_compile_definitions(helper_test PRIVATE

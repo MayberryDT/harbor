@@ -60,7 +60,9 @@ ApplicationWindow {
     palette.highlight: "#35546a"
     palette.highlightedText: "#ffffff"
 
+    onActiveChanged: if (!active && secret) secret.clear()
     onClosing: close => {
+        secret.clear()
         if (!controller.canClose) {
             close.accepted = false
             controller.requestClose()
@@ -68,6 +70,7 @@ ApplicationWindow {
     }
     Connections {
         target: window.controller
+        function onNicknameConfirmed() { nickname.text = window.controller.nickname }
         function onCloseReady() { Qt.callLater(window.close) }
     }
 
@@ -104,11 +107,12 @@ ApplicationWindow {
     TabBar {
         id: tabs
         objectName: "tabs"
-        visible: !window.compact
+        visible: window.ready && !window.compact
         width: window.shortLandscape ? 320 : parent.width
         y: window.shortLandscape ? Math.max(0, (parent.height - window.keyboardOverlap - height) / 2) : 0
         NavigationTab { text: qsTr("Contacts") }
         NavigationTab { objectName: "diagnosticsTab"; text: qsTr("Diagnostics") }
+        NavigationTab { text: qsTr("Profile") }
     }
 
     component MessageBubble: Rectangle {
@@ -123,14 +127,136 @@ ApplicationWindow {
         wrapMode: Text.Wrap
     }
 
+    readonly property bool ready: controller.state === AppController.Ready
+
+    ScrollView {
+        id: profile
+        objectName: "profile"
+        visible: !window.ready || tabs.currentIndex === 2
+        anchors.fill: parent
+        anchors.margins: window.shortLandscape ? 2 : theme.gap
+        anchors.topMargin: tabs.visible && !window.shortLandscape ? tabs.height + theme.gap : anchors.margins
+        anchors.leftMargin: tabs.visible && window.shortLandscape ? tabs.width + theme.gap : anchors.margins
+        anchors.rightMargin: window.shortLandscape ? window.keyboardClearance : anchors.margins
+        anchors.bottomMargin: Math.max(anchors.margins, window.keyboardOverlap)
+        clip: true
+        contentWidth: availableWidth
+        readonly property bool fresh: window.controller.state === AppController.Fresh
+        readonly property bool locked: window.controller.state === AppController.Locked
+        readonly property bool checking: window.controller.state === AppController.Checking
+        readonly property bool uncertain: window.controller.state === AppController.Uncertain
+
+        function submit() {
+            if (locked) {
+                window.controller.unlock(secret.text)
+                secret.clear()
+            } else if (window.ready) {
+                window.controller.saveNickname(nickname.text)
+            } else if (fresh) {
+                window.controller.createIdentity()
+            } else if (!checking) {
+                window.controller.connectHelper()
+            }
+        }
+
+        ColumnLayout {
+            width: profile.availableWidth
+            spacing: window.shortLandscape ? 2 : theme.gap
+
+            StatusLabel {
+                Layout.fillWidth: true
+                font.pixelSize: window.shortLandscape ? theme.detail : theme.title
+                text: window.shortLandscape && window.controller.feedback.length ? window.controller.feedback
+                      : window.ready ? qsTr("Your profile")
+                      : profile.fresh ? qsTr("Create an independent identity")
+                      : profile.locked ? qsTr("Unlock Harbor")
+                      : profile.checking ? qsTr("Checking profile…")
+                      : profile.uncertain ? qsTr("Profile needs attention") : qsTr("Helper unavailable")
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: window.shortLandscape ? 3 : 1
+                rowSpacing: theme.gap
+                columnSpacing: theme.gap
+                StatusLabel {
+                    visible: !window.ready && !profile.locked && !profile.checking
+                    Layout.fillWidth: true
+                    text: profile.fresh ? qsTr("Start with separate contacts and conversation history on this device. Linking an existing device is coming later.")
+                          : profile.uncertain ? qsTr("Harbor could not verify this identity. Check the profile before retrying.")
+                          : window.controller.error || qsTr("Check the selected helper and try again.")
+                }
+                TextField {
+                    id: secret
+                    objectName: "passphrase"
+                    clip: true
+                    visible: profile.locked
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: theme.touch
+                    font.pixelSize: theme.body
+                    echoMode: TextInput.Password
+                    passwordMaskDelay: 0
+                    inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                    placeholderText: qsTr("Passphrase")
+                    Accessible.name: placeholderText
+                    enabled: !window.controller.pending
+                    onVisibleChanged: if (!visible) clear()
+                    onTextEdited: window.controller.clearFeedback()
+                    onAccepted: if (text.length) profile.submit()
+                }
+                TextField {
+                    id: nickname
+                    objectName: "nickname"
+                    clip: true
+                    visible: window.ready
+                    Layout.fillWidth: true
+                    Layout.minimumHeight: theme.touch
+                    font.pixelSize: theme.body
+                    onVisibleChanged: if (visible) text = window.controller.nickname
+                    onTextEdited: window.controller.clearFeedback()
+                    placeholderText: qsTr("Nickname")
+                    Accessible.name: placeholderText
+                    enabled: !window.controller.pending
+                    onAccepted: profile.submit()
+                }
+                Action {
+                    objectName: "profileAction"
+                    visible: !profile.checking
+                    enabled: !window.controller.pending && (!profile.locked || secret.length > 0)
+                    text: window.ready ? qsTr("Save nickname") : profile.fresh ? qsTr("Create")
+                          : profile.locked ? qsTr("Unlock") : qsTr("Retry")
+                    onClicked: profile.submit()
+                }
+                Action {
+                    visible: !window.ready
+                    text: profile.locked || profile.fresh ? qsTr("Cancel") : qsTr("Close Harbor")
+                    onClicked: {
+                        secret.clear()
+                        window.close()
+                    }
+                }
+            }
+            StatusLabel {
+                Layout.fillWidth: true
+                text: window.controller.feedback
+                visible: !window.shortLandscape && text.length > 0
+                color: theme.accent
+            }
+            Item {
+                visible: !window.shortLandscape
+                Layout.preferredHeight: window.keyboardClearance
+            }
+        }
+    }
+
     StackLayout {
+        visible: window.ready && tabs.currentIndex !== 2
         anchors.fill: parent
         anchors.margins: window.compact || window.shortLandscape ? 2 : theme.gap
         anchors.topMargin: tabs.visible && !window.shortLandscape ? tabs.height + theme.gap : anchors.margins
         anchors.leftMargin: tabs.visible && window.shortLandscape ? tabs.width + theme.gap : anchors.margins
         anchors.rightMargin: tabs.visible && window.shortLandscape ? window.keyboardClearance : anchors.margins
         anchors.bottomMargin: Math.max(anchors.margins, window.keyboardOverlap)
-        currentIndex: tabs.currentIndex
+        currentIndex: Math.min(1, tabs.currentIndex)
 
         ColumnLayout {
 
@@ -508,7 +634,7 @@ ApplicationWindow {
                 width: diagnostics.availableWidth
                 spacing: 12
 
-                StatusLabel { Layout.fillWidth: true; text: qsTr("Development profile · Slice 0B") }
+                StatusLabel { Layout.fillWidth: true; text: qsTr("Development profile") }
                 StatusLabel { Layout.fillWidth: true; text: qsTr("Helper: %1").arg(window.controller.helper) }
                 StatusLabel { Layout.fillWidth: true; text: qsTr("Local IPC: %1").arg(window.controller.ipc) }
                 StatusLabel { Layout.fillWidth: true; text: qsTr("Network: %1").arg(window.controller.network) }

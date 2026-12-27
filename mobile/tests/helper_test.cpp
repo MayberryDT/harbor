@@ -28,12 +28,8 @@ private slots:
         QVERIFY2(!binary.isEmpty(), "Set HARBOR_MOBILE_TEST_HELPER to the built helper");
         QTemporaryDir root("/tmp/harbor-mobile-test-XXXXXX");
         QVERIFY(root.isValid());
-        const DevelopmentProfile profile{root.filePath("home"), root.filePath("state"),
-                                         root.filePath("runtime"), root.filePath("delayed-helper")};
-        for (const auto &path : {profile.home, profile.state, profile.runtime}) {
-            QVERIFY(QDir().mkdir(path));
-            QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        }
+        const DevelopmentProfile profile{root.filePath("profile/home"), root.filePath("profile/state"),
+                                         root.filePath("profile/runtime"), root.filePath("delayed-helper"), true};
         QFile launcher(profile.helper);
         QVERIFY(launcher.open(QIODevice::WriteOnly, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         const QByteArray script = R"(#!/bin/sh
@@ -55,7 +51,7 @@ exit 1
         HelperManager owner(profile);
         QSignalSpy closed(&owner, &HelperManager::closingFinished);
         QSignalSpy ready(&owner, &HelperManager::ready);
-        owner.start();
+        owner.create();
         QTRY_VERIFY(QFile::exists(profile.runtime + "/waiting"));
         // The launcher has started, but only exec can bring up the real helper.
         QVERIFY(!QFile::exists(profile.state + "/omaq.protocol"));
@@ -114,16 +110,12 @@ exit 1
         QVERIFY2(!binary.isEmpty(), "Set HARBOR_MOBILE_TEST_HELPER to the built helper");
         QTemporaryDir root("/tmp/harbor-mobile-test-XXXXXX");
         QVERIFY(root.isValid());
-        const DevelopmentProfile profile{root.filePath("home"), root.filePath("state"),
-                                         root.filePath("runtime"), binary};
-        for (const auto &path : {profile.home, profile.state, profile.runtime}) {
-            QVERIFY(QDir().mkdir(path));
-            QVERIFY(QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        }
+        const DevelopmentProfile profile{root.filePath("profile/home"), root.filePath("profile/state"),
+                                         root.filePath("profile/runtime"), binary, true};
         HelperManager owner(profile);
         QSignalSpy ownerReady(&owner, &HelperManager::ready);
         QSignalSpy ownerStatus(&owner, &HelperManager::statusChanged);
-        owner.start();
+        owner.create();
         QTRY_COMPARE_WITH_TIMEOUT(ownerReady.size(), 1, 12000);
         QCOMPARE(ownerStatus.last().first().toString(), QString("Started by this app"));
         const auto snapshot = ownerReady.first().first().toJsonObject();

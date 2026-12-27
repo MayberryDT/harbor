@@ -1,10 +1,11 @@
 # Harbor Mobile architecture
 
 Harbor Mobile is a standalone Qt 6 presentation adapter for the existing Harbor C
-helper. The app displays direct contacts, presence, recent messages and a
-separate diagnostics screen. The helper continues to own identity, transport, Signal
-sessions, permissions, persistence, and the authority to stop safely. This
-slice makes no changes to the helper or desktop plugin.
+helper. The app displays direct contacts, presence, recent messages,
+a profile and diagnostics. The helper continues to own identity, transport, Signal
+sessions, permissions, persistence, and the authority to stop safely. [Slice 2A](SLICE-2A-IDENTITY.md)
+requires an existing save on unlock and supports existing-only startup. The desktop plugin
+retains its existing startup behavior.
 
 - `mobile/protocol.*` frames bounded newline-delimited JSON objects. It buffers
   at most one incomplete line. A bad batch is discarded, and the client closes
@@ -18,7 +19,9 @@ slice makes no changes to the helper or desktop plugin.
   directories, attaches to an existing helper or starts the selected binary,
   and retries connection failures on a bounded schedule. It uses the helper's
   existing home and state locks for engine election. A failed or unsafe runtime
-  marker never authorizes startup over an existing socket.
+  marker never authorizes startup over an existing socket. Only explicit
+  Create can reserve a fresh disposable profile. Existing launches require
+  the selected profile's save and identity presence record.
 - `mobile/contactmodel.*` receives authenticated helper friend snapshots,
   stages one bounded generation at a time, and publishes it at its matching
   end event. Invalid data and disconnection invalidate the projection.
@@ -28,7 +31,13 @@ slice makes no changes to the helper or desktop plugin.
   and outgoing requests. Drafts and unresolved sends live in process memory.
   See [Slice 1B](SLICE-1B-MESSAGING.md) for receipt and reconnect behavior.
 - `mobile/appcontroller.*` projects connection and contact state into
-  `mobile/Main.qml`. Diagnostics distinguish local IPC from the helper's Tox
+  `mobile/Main.qml`. An unlocked snapshot starts a private verification
+  step. The helper finishes sending status, including any migration error,
+  before it processes a subsequent `helper.probe`. The controller requires
+  a clear primary state, a matching probe request and instance, and a
+  still-verified socket before releasing staged contact and unread events.
+  Failure or a five-second timeout discards the pending projection.
+  Diagnostics distinguish local IPC from the helper's Tox
   network state. Private profile paths, peer keys, invitation URLs, and raw
   helper frames are excluded from diagnostics output.
 
