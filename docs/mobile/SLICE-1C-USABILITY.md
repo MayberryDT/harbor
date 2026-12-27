@@ -152,11 +152,12 @@ without scrolling. After rotating to portrait, the user confirmed all
 values and both buttons stayed readable, fully visible and clear of the
 keyboard toggle.
 
+In portrait Contacts, the user confirmed the contact name and presence
+were easy to read without clipping or overlap.
+
 ## Physical acceptance still needed
 
-Check landscape font comfort and portrait Contacts.
-Check long names and emoji
-in both orientations.
+Check landscape font comfort. Check long names and emoji in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
 and Delivered followed by Read after viewing.
