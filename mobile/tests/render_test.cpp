@@ -102,6 +102,14 @@ private slots:
         QCOMPARE(editor->property("text").toString(), draft);
         chat.edit("/tmp/clipboard/clipboard-image");
         QTRY_VERIFY(!timeline->isVisible() && !send->isEnabled());
+        auto *jump = window->findChild<QQuickItem *>("compactJump");
+        QVERIFY(jump);
+        timeline->setProperty("following", false);
+        arrive(99);
+        QVERIFY(timeline->property("incoming").toBool() && !jump->isVisible());
+        chat.edit(draft);
+        QTRY_VERIFY(jump->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(timeline, "latest"));
         window->setProperty("textScale", 1.3);
         // A warning leaves just the timestamp at the bottom in compact landscape.
         window->resize(540, 160);

@@ -203,7 +203,10 @@ ApplicationWindow {
                         Layout.rowSpan: window.sideBySide ? 2 : 1
                         text: qsTr("Back")
                         objectName: "back"
-                        onClicked: window.controller.selectContact(-1)
+                        onClicked: {
+                            InputMethod.hide()
+                            window.controller.selectContact(-1)
+                        }
                     }
                     StatusLabel {
                         Layout.fillWidth: true
@@ -214,13 +217,15 @@ ApplicationWindow {
                     }
                     StatusLabel {
                         visible: !(window.sideBySide && window.chat.failed)
-                                 && !(window.compact && timeline.incoming) && !(window.chat.failed && window.width < 360)
+                                 && !compactJump.visible && !(window.chat.failed && window.width < 360)
                         text: window.controller.selectedPresence
                         font.pixelSize: theme.presence
                         color: text === "online" ? theme.online : theme.muted
                     }
                     Action {
-                        visible: window.compact && timeline.incoming
+                        id: compactJump
+                        objectName: "compactJump"
+                        visible: window.compact && timeline.visible && timeline.incoming
                         text: qsTr("New messages")
                         onClicked: timeline.latest()
                     }
