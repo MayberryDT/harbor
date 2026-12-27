@@ -119,13 +119,14 @@ and the trailing clearance. Longer drafts scroll within the editor.
 
 On `914adf57157b`, all six serial mobile CTests passed with no skips,
 including the new landscape case. Mobile QML lint produced no warnings.
-Both architecture checks passed.
+Both architecture checks passed. On the same build, the user rotated
+from portrait with the keyboard open and confirmed Back, the latest
+message, all three short draft lines and Send were visible together.
 
 ## Physical acceptance still needed
 
-Try a multiline draft, rotate with the draft and repeat the Send and
-keyboard checks in landscape. Check Back, the latest row,
-font comfort, long names, emoji, Contacts and Diagnostics in both orientations.
+Test Send, Back and the keyboard toggle in landscape. Check font comfort,
+long names, emoji, Contacts and Diagnostics in both orientations.
 
 With the desktop peer, check older-message scrolling, New messages,
 and Delivered followed by Read after viewing.
