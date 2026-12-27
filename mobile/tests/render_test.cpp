@@ -81,6 +81,28 @@ private slots:
             QVERIFY(rect(send).bottom() <= size.height());
             chat.edit({});
         }
+        // Omalauncher leaves this much height above the landscape keyboard and extra keys.
+        auto *composer = window->findChild<QQuickItem *>("composer");
+        QVERIFY(composer);
+        window->setProperty("textScale", 1.2);
+        const QString draft = "First line\nSecond line\nThird line";
+        chat.edit(draft);
+        editor->forceActiveFocus();
+        window->resize(1200, 91);
+        QTest::qWait(100);
+        const QRectF screen(0, 0, 1200 - 80, 91);
+        for (auto *item : {back, timeline, composer, send})
+            QVERIFY(item->isVisible() && screen.contains(rect(item)));
+        QVERIFY(rect(back).right() <= rect(timeline).left());
+        QVERIFY(rect(timeline).right() <= rect(composer).left());
+        QVERIFY(rect(composer).right() <= rect(send).left());
+        QVERIFY(timeline->height() >= 80 && timeline->property("atYEnd").toBool());
+        QVERIFY(composer->height() >= editor->property("implicitHeight").toReal());
+        QVERIFY(send->isEnabled() && send->height() >= 48);
+        QCOMPARE(editor->property("text").toString(), draft);
+        chat.edit("/tmp/clipboard/clipboard-image");
+        QTRY_VERIFY(!timeline->isVisible() && !send->isEnabled());
+        window->setProperty("textScale", 1.3);
         // A warning leaves just the timestamp at the bottom in compact landscape.
         window->resize(540, 160);
         window->requestActivate();

@@ -40,7 +40,9 @@ ApplicationWindow {
     width: 400
     height: 680
     minimumWidth: 300
-    minimumHeight: 160
+    minimumHeight: 72
+    // The landscape keyboard and extra keys can leave less than 100 logical pixels.
+    readonly property bool sideBySide: compact && width >= 900 && height - keyboardOverlap < 210
     readonly property bool compact: width > height && tabs.currentIndex === 0
         && controller.selectedName.length > 0 && (InputMethod.visible || height < 320 || editor.activeFocus)
     visible: true
@@ -183,15 +185,22 @@ ApplicationWindow {
                 }
             }
 
-            ColumnLayout {
+            GridLayout {
                 id: chatPage
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: window.controller.selectedName.length > 0
-                spacing: window.compact ? 0 : 4
+                columns: window.sideBySide ? 3 : 1
+                rowSpacing: window.compact ? 0 : 4
+                columnSpacing: theme.gap
 
-                RowLayout {
+                GridLayout {
+                    columns: window.sideBySide ? 2 : 5
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: window.sideBySide ? chatPage.width * 0.23 : -1
+                    rowSpacing: 0
                     Action {
+                        Layout.rowSpan: window.sideBySide ? 2 : 1
                         text: qsTr("Back")
                         objectName: "back"
                         onClicked: window.controller.selectContact(-1)
@@ -204,7 +213,8 @@ ApplicationWindow {
                         elide: Text.ElideRight
                     }
                     StatusLabel {
-                        visible: !(window.compact && timeline.incoming) && !(window.chat.failed && window.width < 360)
+                        visible: !(window.sideBySide && window.chat.failed)
+                                 && !(window.compact && timeline.incoming) && !(window.chat.failed && window.width < 360)
                         text: window.controller.selectedPresence
                         font.pixelSize: theme.presence
                         color: text === "online" ? theme.online : theme.muted
@@ -229,6 +239,8 @@ ApplicationWindow {
                 Flickable {
                     id: timeline
                     objectName: "timeline"
+                    visible: !(window.sideBySide && warning.visible)
+                    Layout.preferredWidth: window.sideBySide ? chatPage.width * 0.35 : -1
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     clip: true
@@ -295,7 +307,7 @@ ApplicationWindow {
                         interval: 400
                         repeat: true
                         running: window.active && window.visible && tabs.currentIndex === 0
-                                 && chatPage.visible && timeline.height > 0
+                                 && chatPage.visible && timeline.visible && timeline.height > 0
                         onTriggered: {
                             if (!running || timeline.moving || !window.chat.loaded)
                                 return
@@ -398,19 +410,25 @@ ApplicationWindow {
                     onClicked: timeline.latest()
                 }
                 StatusLabel {
+                    id: warning
                     Layout.fillWidth: true
+                    Layout.preferredWidth: window.sideBySide ? chatPage.width * 0.35 : -1
                     visible: text.length > 0
-                    Layout.rightMargin: window.keyboardClearance
+                    Layout.rightMargin: window.sideBySide ? 0 : window.keyboardClearance
                     font.pixelSize: window.compact ? theme.stamp : theme.detail
                     color: theme.warning
                     text: window.chat.warning.length ? qsTr("Send disabled. %1").arg(window.chat.warning) : ""
                 }
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: window.sideBySide ? chatPage.width * 0.42 - window.keyboardClearance : -1
+                    Layout.fillHeight: window.sideBySide
                     // The launcher's bottom-end toggle stays up even when the IME is hidden.
                     Layout.rightMargin: window.keyboardClearance
                     spacing: theme.gap
                     ScrollView {
+                        objectName: "composer"
+                        Layout.fillHeight: window.sideBySide
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         Layout.preferredHeight: Math.min(Math.max(theme.touch, editor.implicitHeight),
@@ -428,6 +446,8 @@ ApplicationWindow {
                             objectName: "editor"
                             background: null
                             padding: 10
+                            topPadding: window.sideBySide ? 4 : 10
+                            bottomPadding: topPadding
                             font.pixelSize: theme.body
                             Accessible.name: qsTr("Message")
                             textFormat: TextEdit.PlainText
