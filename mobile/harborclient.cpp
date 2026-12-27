@@ -228,3 +228,10 @@ bool HarborClient::chatRequest(const QJsonObject &request)
     return (op == "history" || op == "msg.send" || op == "conversation.read")
         && verified && stillVerified() && send(request);
 }
+
+bool HarborClient::profileRequest(bool unlocking, const QString &id, const QString &value)
+{
+    return verified && stillVerified()
+        && send({{"op", unlocking ? "identity.unlock" : "nickname.set"}, {"id", id},
+                 {unlocking ? "passphrase" : "nickname", value}});
+}

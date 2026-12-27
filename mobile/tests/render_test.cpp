@@ -22,9 +22,55 @@ private slots:
         qmlRegisterAnonymousType<Conversation>("Harbor.Mobile", 1);
     }
 
+    void profileLayout()
+    {
+        AppController app({});
+        app.current = AppController::Fresh;
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"controller", QVariant::fromValue(&app)}});
+        engine.load(QUrl::fromLocalFile(HARBOR_MAIN_QML));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        auto *tabs = window->findChild<QQuickItem *>("tabs");
+        auto *secret = window->findChild<QQuickItem *>("passphrase");
+        auto *nickname = window->findChild<QQuickItem *>("nickname");
+        auto *action = window->findChild<QQuickItem *>("profileAction");
+        QVERIFY(tabs && secret && nickname && action);
+        QVERIFY(!tabs->isVisible() && action->isVisible());
+        for (const auto state : {AppController::Locked, AppController::Ready}) {
+            app.current = state;
+            emit app.changed();
+            if (state == AppController::Ready) {
+                tabs->setProperty("currentIndex", 2);
+                nickname->setProperty("text", "Draft");
+                emit app.changed();
+                QCOMPARE(nickname->property("text").toString(), "Draft");
+                QVERIFY(secret->property("text").toString().isEmpty());
+            } else {
+                QVERIFY(!action->isEnabled());
+                secret->setProperty("text", HarborClient::token("fixture-"));
+                QVERIFY(secret->property("echoMode").toInt() != 0);
+            }
+            auto *field = state == AppController::Locked ? secret : nickname;
+            for (const QSize size : {QSize(300,540), QSize(1200,91)}) {
+                window->resize(size);
+                QTest::qWait(100);
+                QRectF usable(0, 0, size.width() - (size.height() < 100 ? 80 : 0), size.height());
+                for (auto *item : {action, field}) {
+                    QVERIFY(item->isVisible());
+                    QVERIFY(item->width() > 80);
+                    qInfo() << size << item->objectName() << item->mapRectToScene(QRectF(QPointF(), item->size()));
+                    QVERIFY(usable.contains(item->mapRectToScene(QRectF(QPointF(), item->size()))));
+                }
+            }
+        }
+    }
+
     void layout()
     {
         AppController app({});
+        app.current = AppController::Ready;
         auto *contacts = static_cast<ContactModel *>(app.contacts());
         const QString key(64, 'a');
         app.chat()->start("self", "instance");
@@ -182,6 +228,7 @@ private slots:
     void longChat()
     {
         AppController app({});
+        app.current = AppController::Ready;
         auto *contacts = static_cast<ContactModel *>(app.contacts());
         auto *chat = app.chat();
         const QString key(64, 'a');

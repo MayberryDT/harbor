@@ -16,6 +16,10 @@ class AppController : public QObject {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("The application provides its controller")
+    Q_PROPERTY(State state READ state NOTIFY changed)
+    Q_PROPERTY(QString nickname READ nickname NOTIFY changed)
+    Q_PROPERTY(QString feedback READ feedback NOTIFY changed)
+    Q_PROPERTY(bool pending READ pending NOTIFY changed)
     Q_PROPERTY(Conversation *chat READ chat CONSTANT)
     Q_PROPERTY(QAbstractItemModel *contacts READ contacts CONSTANT)
     Q_PROPERTY(int contactCount READ contactCount NOTIFY changed)
@@ -32,6 +36,16 @@ class AppController : public QObject {
     Q_PROPERTY(bool connected READ connected NOTIFY changed)
     Q_PROPERTY(bool canClose READ canClose NOTIFY changed)
 public:
+    enum State { Checking, Fresh, Locked, Ready, Unavailable, Uncertain };
+    Q_ENUM(State)
+    State state() const { return current; }
+    QString nickname() const { return name; }
+    QString feedback() const { return result; }
+    bool pending() const { return !request.isEmpty(); }
+    Q_INVOKABLE void createIdentity();
+    Q_INVOKABLE void clearFeedback();
+    Q_INVOKABLE void unlock(const QString &passphrase);
+    Q_INVOKABLE void saveNickname(const QString &nickname);
     explicit AppController(DevelopmentProfile profile);
     Conversation *chat() { return &conversation; }
     QAbstractItemModel *contacts() { return &model; }
@@ -57,9 +71,17 @@ signals:
     void closeReady();
 
 private:
+    friend class RenderTest;
+    void submit(const QString &value);
+    void resetRequest();
     void receive(const QJsonObject &event);
     void setNetwork(const QJsonObject &snapshot);
 
+    State current = Checking;
+    QString name;
+    QString request;
+    QString result;
+    QTimer deadline;
     ContactModel model;
     HelperManager manager;
     Conversation conversation;

@@ -111,7 +111,14 @@ private slots:
         QVERIFY(server.listen(profile.state + "/omaq.sock"));
         QVERIFY(chmod(QFile::encodeName(server.fullServerName()).constData(), 0600) == 0);
         QVERIFY(writeMarker(profile.state));
-        AppController app(profile);
+        auto selected = profile;
+        selected.helper = QCoreApplication::applicationFilePath();
+        for (const auto &path : {profile.home + "/tox.save", profile.state + "/identity-presence"}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly, QFile::ReadOwner | QFile::WriteOwner));
+            QCOMPARE(file.write("fixture"), 7);
+        }
+        AppController app(selected);
         app.connectHelper();
         const QString key(64, 'b');
         QString previous;
@@ -164,6 +171,23 @@ private slots:
                 const auto retry = QJsonDocument::fromJson(peer->readLine()).object();
                 QCOMPARE(retry.value("op").toString(), "history");
                 QVERIFY(retry.value("id").toString() != previous);
+                app.saveNickname("First");
+                QTRY_VERIFY(peer->canReadLine());
+                const auto first = QJsonDocument::fromJson(peer->readLine()).object()["id"].toString();
+                QVERIFY(!first.isEmpty());
+                publish({{"event","error"},{"code","nickname_invalid"},{"request",first}});
+                QTRY_VERIFY(!app.pending());
+                app.saveNickname("Second");
+                QTRY_VERIFY(peer->canReadLine());
+                const auto second = QJsonDocument::fromJson(peer->readLine()).object()["id"].toString();
+                QVERIFY(!second.isEmpty() && first != second);
+                publish({{"event","nickname"},{"value","First"},{"request",first}});
+                publish({{"event","nickname"},{"value","Wrong"},{"request",second},{"instance","other"}});
+                publish({{"event","connection"},{"state","connecting"}});
+                QTRY_COMPARE(app.network(), "Connecting");
+                QVERIFY(app.pending() && app.nickname().isEmpty());
+                publish({{"event","nickname"},{"value","Second"},{"request",second}});
+                QTRY_COMPARE(app.nickname(), "Second");
                 publish({{"event", "snapshot"}, {"instance", Instance}, {"locked", true}});
                 QTRY_COMPARE(app.contactCount(), 0);
                 QVERIFY(app.chat()->draft().isEmpty());
