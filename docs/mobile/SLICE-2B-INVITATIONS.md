@@ -32,7 +32,7 @@ older helper and disables contact mutations until the guard is available.
 | --- | --- |
 | Create | Explicit `replace=false` fails if a live invitation already exists. Only `bearerInvites=true` permits requesting standard consent. Approval omits accept. |
 | Revoke | Direct kind and the exact displayed link must match a live, unclaimed direct invitation. Replacement waits for the matching empty revoke result, then issues a guarded create. |
-| Add | Direct kind rejects a parsed group before the group path. No device operation or speculative redemption. An existing friend requires a matching saved Ratchet pin. The helper returns `invite.existing` and a fresh list. |
+| Add | Direct kind rejects a parsed group before the group path. No device operation or speculative redemption. An existing friend requires a matching saved Ratchet pin. Established duplicates return `invite.existing` and a fresh list. See the retry conditions below. |
 | Decide | Echo the exact issued link and the claimant key. The helper checks expiry and the announced pending claim. A recorded conflict prevents guarded acceptance. A mismatched code offers an explicit decline. |
 
 No change to bearer grants or the underlying safety code. Compare the entire
@@ -49,6 +49,97 @@ a new snapshot. A contact appears only from a published friend list.
 The redemption screen distinguishes local addition from presence. A verified
 duplicate reopens the existing chat. Neither path treats a transport handle
 or nickname as proof.
+
+## Review follow-up on 28 December 2026
+
+The review covers [PR #27](https://github.com/MayberryDT/harbor/pull/27#issuecomment-8125611672).
+The code under test is `4cb0f9913d97796d49c6b2770dd33db4eca68095`.
+
+### Decline and fresh invitation
+
+With a clean build of `d12d831`, two disposable helpers completed the first
+approval request and decline. The recipient restarted with one offline
+contact. Adding a fresh link returned `invite.existing`. The issuer received
+no second claim within 180 seconds.
+
+A guarded Add now requires a different invitation, matching saved pin,
+an outgoing rendezvous record, no Signal session and a Tox peer that has
+never connected before replacing the pending transport. Expired attempts
+retain a bounded marker without the token. A missing record, including one
+already pruned by an old helper, cannot establish eligibility. A temporary
+pin read failure blocks sending and preserves the record. An interrupted
+replacement leaves a marker until the native save completes. Recovery
+requires an explicit Add. The stable contact, pin and history stay in place.
+
+The issuing helper clears Tox's cached requester on decline by creating
+and deleting a temporary outbound slot before any iteration or save.
+It skips existing friends. Both ends should use the revised helper.
+A remote decline still has no dedicated event.
+
+### Safety code and connection status
+
+Open a direct conversation and choose **View safety code** (**Safety** in
+compact landscape). The verified client requests the current handle and
+stable key with a fresh request ID. The helper checks that mapping. Its
+reply omits the key, so the client checks the complete pair in the code
+as well as the request, handle and verified session. Dismissal, loss of
+selection, remapping, lock or disconnect clears the in-memory result.
+Standard invitations still need no comparison.
+
+Only a current matching online or away contact shows **Connected**.
+An offline contact shows **Offline**. Losing the mapping dismisses
+the completion screen. A later snapshot cannot restore a stale code.
+
+### Verification at the revised SHA
+
+- **Real helpers on ARM64.** The serial build, helper hardening, mobile
+  build, QML lint and all seven CTests passed. The relay test confirmed
+  decline, recipient restart, one retained offline contact, rejection of
+  a damaged address and changed pin, and idempotent original-link reuse.
+  Explicit fresh Add produced a second request with matching safety data.
+  The old decision failed, approval succeeded, each peer had exactly one
+  contact and messages arrived both ways. With the issuer stopped, the
+  restarted recipient reused its established contact for a different link.
+  The separate three-peer exchanges passed both policies and decline.
+  In a separate disposable two-helper check, a 300-second link was rejected
+  with `invite_expired` after 301 seconds of wall-clock time.
+- **Real helper with Qt controller.** Pending safety data could be requested
+  after navigating away and after restarting the recipient. The draft
+  survived duplicate navigation. Revoke and replacement ordering passed.
+- **Simulated IPC and offscreen Qt.** Tests rejected late replies after
+  selection changes, handle reuse, dismissal, lock and reconnect. They
+  exercised offline, online, away, missing, invalid and remapped contacts
+  and recovery without reviving a code. Action bounds passed in portrait
+  and compact landscape. Cancellation used synthetic input.
+- **Shared checks.** Both architecture checks, CLI PTY, no-Signal rejection,
+  direct invite fingerprint, nonblocking invite, redeem feedback, Phase 2
+  and diff checks passed. All 163 Python tests passed on rerun after the
+  previously intermittent CLI theme reload failure.
+- **Baseline limitations.** The initial native run stopped on four fixtures.
+  Fresh default builds of `tests/omaq_test` on both the PR and an archive of
+  `dc4062f` failed during ASan memory mapping. Rebuilding the target on both
+  with `make -j1 -B SANFLAGS=-fsanitize=undefined tests/omaq_test` and running
+  it produced the same four failures covering unread receipt history open,
+  direct state home cleanup, reused handle binding and the removal journal.
+  Phase 8 stopped at the previously reproduced post-delivery history
+  failure check. Repeat sanitizer and storage checks on a supported host.
+- **Physical evidence.** A disposable Wayland window was launched. No new
+  operator observations were available for the steps below. The earlier
+  Pixel results are recorded separately and predate the fixes.
+
+### Physical retest procedure
+
+Use the separate Pixel and desktop fixtures below. Keep the desktop CLI
+running throughout. Issue `:invite`, paste privately on Pixel, cancel and
+confirm that no contact appeared. Paste again and tap Add. On desktop use
+`:requests` and `:decline`. Keep the offline entry. Issue a fresh `:invite`
+and explicitly add it on the same Pixel profile. Leave the second request
+pending, open chat, close through Diagnostics and reopen the same Pixel
+home. Compare the entire code privately using **View safety code** and
+`:requests`. On mismatch decline and stop. If equal, use `:accept`, verify
+one contact per side and exchange a message each way. Separately check
+replacement, revocation, five-minute expiry and rotating with the keyboard
+open. Report observations only.
 
 ## Reproduction
 
