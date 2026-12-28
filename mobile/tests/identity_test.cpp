@@ -65,10 +65,19 @@ private slots:
         in->redeem(original);
         QTRY_VERIFY(!in->busy() && recipient.contactCount() == 1);
         QVERIFY(!recipient.selectedName().isEmpty() && !in->receivedCode().isEmpty());
+        const auto expected = in->receivedCode();
+        in->dismissCode();
+        recipient.chat()->edit("pending draft");
+        recipient.selectContact(-1);
+        recipient.selectContact(0);
+        recipient.viewSafetyCode();
+        QTRY_VERIFY(in->receivedCode() == expected);
+        in->dismissCode();
         recipient.selectContact(-1);
         in->redeem(link);
         QTRY_VERIFY(!in->busy() && !recipient.selectedName().isEmpty());
         QCOMPARE(recipient.contactCount(), 1);
+        QVERIFY(recipient.chat()->draft() == "pending draft");
         QString changed = link;
         changed.back() = changed.back() == 'a' ? 'b' : 'a';
         recipient.selectContact(-1);
@@ -76,13 +85,18 @@ private slots:
         QTRY_VERIFY(!in->busy() && in->feedback().contains("changed"));
         QVERIFY(recipient.selectedName().isEmpty());
         closeApp(recipient, b);
-        closeApp(issuer, a);
         AppController restarted(b);
         restarted.connectHelper();
         QTRY_COMPARE_WITH_TIMEOUT(restarted.state(), AppController::Ready, 12000);
         QCOMPARE(restarted.contactCount(), 1);
         QVERIFY(!restarted.invites()->busy() && restarted.invites()->link().isEmpty());
+        restarted.selectContact(0);
+        restarted.viewSafetyCode();
+        QTRY_VERIFY(restarted.invites()->receivedCode() == expected);
+        restarted.selectContact(-1);
+        QVERIFY(restarted.invites()->receivedCode().isEmpty());
         closeApp(restarted, b);
+        closeApp(issuer, a);
     }
 
     void init()

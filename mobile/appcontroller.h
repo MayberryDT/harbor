@@ -62,6 +62,7 @@ public:
     bool contactsCurrent() const { return model.current(); }
     QString selectedName() const { return model.selectedName(); }
     QString selectedPresence() const { return model.selectedPresence(); }
+    Q_INVOKABLE void viewSafetyCode();
     Q_INVOKABLE void selectContact(int row) { model.select(row); conversation.open(model.selection()); }
     QString helper() const { return helperText; }
     QString ipc() const { return ipcText; }

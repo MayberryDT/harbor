@@ -81,6 +81,16 @@ ApplicationWindow {
         implicitWidth: implicitContentWidth + leftPadding + rightPadding
     }
 
+    component SafetyAction: Action {
+        text: window.compact ? qsTr("Safety") : qsTr("View safety code")
+        Accessible.name: qsTr("View safety code")
+        enabled: window.controller.contactsCurrent && !window.invites.busy
+        onClicked: {
+            window.showInvite("safety")
+            window.controller.viewSafetyCode()
+        }
+    }
+
     component NavigationTab: TabButton {
         id: tab
         implicitHeight: theme.touch
@@ -252,7 +262,7 @@ ApplicationWindow {
     property string journey: ""
     function showInvite(page: string) {
         invitationInput.text = ""
-        if (page !== "added")
+        if (page !== "added" && page !== "safety")
             invites.dismissCode()
         confirmAction = ""
         showLink.checked = false
@@ -272,6 +282,10 @@ ApplicationWindow {
             showLink.checked = false
             if (window.journey === "share")
                 invitationScroll.positionAtTop()
+        }
+        function onCodeInvalidated() {
+            if (window.journey === "added" || window.journey === "safety")
+                window.showInvite("")
         }
         function onOpenContact() {
             tabs.currentIndex = 0
@@ -307,19 +321,20 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     font.pixelSize: theme.title
                     text: window.journey === "added" ? qsTr("Added locally")
+                        : window.journey === "safety" ? qsTr("Safety code")
                         : window.journey === "share" ? qsTr("Invite someone")
                         : window.journey === "use" ? qsTr("Use an invitation") : qsTr("Add contact")
                 }
             }
             StatusLabel {
-                visible: window.invites.busy || text.length > 0
+                visible: window.journey !== "safety" && (window.invites.busy || text.length > 0)
                 Layout.fillWidth: true
                 color: theme.accent
                 text: window.invites.busy ? qsTr("Waiting for the helper…") : window.invites.feedback
             }
             StatusLabel {
                 Layout.fillWidth: true
-                visible: !window.invites.available
+                visible: window.journey !== "safety" && !window.invites.available
                 text: qsTr("Direct invitations unavailable. Check the helper version or other active invitations.")
             }
             ColumnLayout {
@@ -469,14 +484,18 @@ ApplicationWindow {
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                visible: window.journey === "added" || (window.journey === "share" && !!window.invites.safety)
+                visible: window.journey === "added" || window.journey === "safety"
+                         || (window.journey === "share" && !!window.invites.safety)
                 StatusLabel {
                     Layout.fillWidth: true
-                    text: window.journey === "added"
-                        ? (window.controller.selectedPresence === "offline"
-                            ? qsTr("Waiting for the other person to connect. They need to be online.")
-                            : qsTr("Connected"))
-                        : qsTr("Contact request · %1").arg(window.invites.expiry)
+                    objectName: "completionStatus"
+                    text: window.journey === "share" ? qsTr("Contact request · %1").arg(window.invites.expiry)
+                        : window.journey === "safety" ? window.controller.selectedName
+                        : !window.controller.contactsCurrent || !window.invites.receivedCode
+                            ? qsTr("Contact unavailable")
+                        : window.controller.selectedPresence === "online" || window.controller.selectedPresence === "afk"
+                            ? qsTr("Connected")
+                        : window.controller.selectedPresence === "offline" ? qsTr("Offline") : qsTr("Contact unavailable")
                 }
                 StatusLabel {
                     Layout.fillWidth: true
@@ -484,7 +503,10 @@ ApplicationWindow {
                 }
                 StatusLabel {
                     Layout.fillWidth: true
-                    text: window.journey === "added" ? window.invites.receivedCode : window.invites.safety
+                    objectName: "displayedCode"
+                    text: !visible ? "" : window.journey === "share" ? window.invites.safety
+                        : window.invites.loadingCode ? qsTr("Checking…")
+                        : window.invites.receivedCode || qsTr("Safety code unavailable. Go back and try again.")
                     color: theme.accent
                 }
                 ColumnLayout {
@@ -632,12 +654,15 @@ ApplicationWindow {
                         maximumLineCount: 1
                         elide: Text.ElideRight
                     }
-                    StatusLabel {
+                    RowLayout {
                         visible: !(window.sideBySide && window.chat.failed)
                                  && !compactJump.visible && !(window.chat.failed && window.width < 360)
-                        text: window.controller.selectedPresence
-                        font.pixelSize: theme.presence
-                        color: text === "online" ? theme.online : theme.muted
+                        StatusLabel {
+                            text: window.controller.selectedPresence
+                            font.pixelSize: theme.presence
+                            color: text === "online" ? theme.online : theme.muted
+                        }
+                        SafetyAction { objectName: "compactSafety"; visible: window.compact }
                     }
                     Action {
                         id: compactJump
@@ -653,6 +678,11 @@ ApplicationWindow {
                     }
                 }
 
+                SafetyAction {
+                    objectName: "viewSafety"
+                    visible: !window.compact
+                    Layout.fillWidth: true
+                }
                 StatusLabel {
                     Layout.fillWidth: true
                     visible: !window.compact && text.length > 0

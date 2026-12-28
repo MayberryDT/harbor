@@ -48,6 +48,33 @@ private slots:
         QCOMPARE(attempts, 1);
     }
 
+    void delayedSafetyCode()
+    {
+        QJsonObject sent;
+        Invitations flow([&](const QJsonObject &op) { sent = op; return true; });
+        const QString peer(64, 'b'), other(64, 'c');
+        flow.start({{"addr",QString(76,'a')}});
+        flow.viewCode(peer, "1");
+        const auto code = QString("aaaa ").repeated(15) + "aaaa / " + QString("bbbb ").repeated(15) + "bbbb";
+        QJsonObject reply{{"event","safety"},{"request",sent["id"]},{"conversation","1"},{"code",code}};
+        flow.checkSelection(other, "2");
+        flow.receive(reply);
+        QVERIFY(!flow.loadingCode() && flow.receivedCode().isEmpty());
+        flow.viewCode(peer, "1");
+        flow.receive(reply);
+        QVERIFY(flow.loadingCode() && flow.receivedCode().isEmpty());
+        reply.insert("request", sent["id"]);
+        reply.insert("conversation", "2");
+        flow.receive(reply);
+        QVERIFY(!flow.loadingCode() && flow.receivedCode().isEmpty());
+        flow.viewCode(peer, "1");
+        reply.insert("request", sent["id"]);
+        reply.insert("conversation", "1");
+        flow.dismissCode();
+        flow.receive(reply);
+        QVERIFY(flow.receivedCode().isEmpty());
+    }
+
     void consentAndCorrelation()
     {
         QList<QJsonObject> writes;
@@ -221,7 +248,7 @@ private slots:
         app.connectHelper();
         const QString key(64, migration ? 'd' : 'b');
         const QString draft = "draft-" + slot;
-        QString oldProbe;
+        QString oldProbe, oldSafety;
         bool watching = false, exposed = false;
         connect(&app, &AppController::changed, this, [&] {
             if (watching && (app.state() == AppController::Ready || app.contactsCurrent()
@@ -304,9 +331,29 @@ private slots:
             QCOMPARE(request.value("conversation").toString(), id);
             QVERIFY(request.value("id").toString() != previous);
             previous = request.value("id").toString();
+            app.viewSafetyCode();
+            QTRY_VERIFY(peer->canReadLine());
+            const auto safety = QJsonDocument::fromJson(peer->readLine()).object();
+            QVERIFY(safety["op"] == "safety.get" && safety["key"] == key && safety["conversation"] == id);
+            const auto token = safety["id"].toString();
+            QVERIFY(!token.isEmpty() && token != oldSafety);
+            QJsonObject reply{{"event","safety"},{"conversation",id},{"request",oldSafety},
+                              {"code",(one+" ").repeated(15)+one+" / "+(two+" ").repeated(15)+two}};
+            publish(reply);
+            reply.insert("request",token);
+            reply.insert("instance","other");
+            publish(reply);
+            peer->flush();
+            QTest::qWait(40);
+            QVERIFY(app.invites()->loadingCode() && app.invites()->receivedCode().isEmpty());
+            reply.remove("instance");
+            oldSafety = token;
             if (cycle == 3) {
                 publish({{"event", "snapshot"}, {"instance", Instance}, {"locked", true}});
                 QTRY_COMPARE(app.contactCount(), 0);
+                publish(reply);
+                QTest::qWait(40);
+                QVERIFY(!app.invites()->loadingCode() && app.invites()->receivedCode().isEmpty());
                 QVERIFY(app.chat()->draft().isEmpty());
             } else if (!cycle) {
                 app.chat()->edit(draft);
@@ -315,6 +362,8 @@ private slots:
                 QVERIFY(app.chat()->draft().isEmpty());
             } else {
                 QCOMPARE(app.chat()->draft(), draft);
+                publish(reply);
+                QTRY_VERIFY(!app.invites()->receivedCode().isEmpty());
                 publish({{"event", "friend.list.begin"}, {"generation", "2"}});
                 publish({{"event", "friend.info"}, {"generation", "2"}, {"id", "bad"}});
                 QTRY_COMPARE(app.contactCount(), 0);
@@ -360,6 +409,19 @@ private slots:
                 QTRY_VERIFY(!app.pending());
                 QCOMPARE(app.nickname(), "Local");
                 QVERIFY(app.feedback().contains("Group updates"));
+                QVERIFY(app.invites()->receivedCode().isEmpty());
+                app.viewSafetyCode();
+                QTRY_VERIFY(peer->canReadLine());
+                reply.insert("request", QJsonDocument::fromJson(peer->readLine()).object()["id"]);
+                publish({{"event","friend.list.begin"},{"generation","4"}});
+                publish({{"event","friend.info"},{"generation","4"},{"id",id},{"key",QString(64,'f')},
+                         {"name","Replacement"},{"online",false},{"status","offline"}});
+                publish({{"event","friend.list.end"},{"generation","4"}});
+                QTRY_VERIFY(app.selectedName().isEmpty());
+                app.selectContact(0);
+                publish(reply);
+                QTest::qWait(40);
+                QVERIFY(!app.invites()->loadingCode() && app.invites()->receivedCode().isEmpty());
                 peer->disconnectFromServer();
                 QTRY_VERIFY(!app.connected());
             }

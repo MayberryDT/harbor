@@ -24,6 +24,11 @@ bool paired(const QString &self, const QString &key, const QString &safety)
 Invitations::Invitations(std::function<bool(const QJsonObject &)> send)
     : transmit(std::move(send))
 {
+    codeDeadline.setSingleShot(true);
+    connect(&codeDeadline, &QTimer::timeout, this, [this] {
+        codeRequest.clear();
+        emit changed();
+    });
     deadline.setSingleShot(true);
     connect(&deadline, &QTimer::timeout, this, &Invitations::uncertain);
     connect(&clock, &QTimer::timeout, this, [this] {
@@ -44,7 +49,7 @@ void Invitations::start(const QJsonObject &snapshot)
     self = snapshot.value("addr").toString().left(64).toLower();
     enabled = validKey(self) && snapshot.value("guardedDirectInvites").toBool();
     bearerSupported = enabled && snapshot.value("bearerInvites").toBool();
-    peerCode.clear();
+    dismissCode();
     clearLink();
     finish(enabled && interrupted ? tr("Last action unconfirmed. Check Contacts and the current link before retrying.") : QString());
 }
@@ -82,6 +87,7 @@ void Invitations::finish(const QString &note)
     action = Idle;
     request.clear();
     target.clear();
+    pendingCode.clear();
     message = note;
     emit changed();
 }
@@ -134,7 +140,7 @@ void Invitations::redeem(const QString &input)
         finish(tr("Enter one complete invitation link."));
         return;
     }
-    peerCode.clear();
+    dismissCode();
     submit(Redeem, {{"op","invite.redeem"},{"kind","direct"},{"payload",value}});
 }
 
@@ -142,7 +148,7 @@ void Invitations::decide(bool accept)
 {
     if (!available() || busy() || !live() || claimant.isEmpty() || (accept && blocked))
         return;
-    peerCode.clear();
+    dismissCode();
     target = claimant;
     submit(accept ? Accept : Decline, {{"op","contact.decide"},{"key",claimant},
                                       {"accept",accept},{"payload",url}});
@@ -157,8 +163,36 @@ void Invitations::mismatch()
     }
 }
 
+void Invitations::viewCode(const QString &key, const QString &handle)
+{
+    if (busy() || loadingCode() || !validKey(self) || !validKey(key) || handle.isEmpty())
+        return;
+    peerCode.clear();
+    codeKey = key;
+    codeHandle = handle;
+    codeRequest = HarborClient::token("safety-");
+    codeDeadline.start(5000);
+    if (!transmit({{"op","safety.get"},{"id",codeRequest},{"conversation",handle},{"key",key}})) {
+        codeDeadline.stop();
+        codeRequest.clear();
+    }
+    emit changed();
+}
+
+void Invitations::checkSelection(const QString &key, const QString &handle)
+{
+    if (!codeKey.isEmpty() && (key != codeKey || handle != codeHandle)) {
+        dismissCode();
+        emit codeInvalidated();
+    }
+}
+
 void Invitations::dismissCode()
 {
+    codeDeadline.stop();
+    codeKey.clear();
+    codeHandle.clear();
+    codeRequest.clear();
     peerCode.clear();
     emit changed();
 }
@@ -174,9 +208,19 @@ void Invitations::copyLink()
 
 void Invitations::receive(const QJsonObject &event)
 {
+    const auto type = event.value("event").toString();
+    if (loadingCode() && event.value("request") == codeRequest && (type == "safety" || type == "error")) {
+        const auto value = event.value("code").toString();
+        if (type == "safety" && event.value("conversation") == codeHandle
+            && (!event.contains("key") || event.value("key") == codeKey) && paired(self, codeKey, value))
+            peerCode = value;
+        codeDeadline.stop();
+        codeRequest.clear();
+        emit changed();
+        return;
+    }
     if (!enabled)
         return;
-    const auto type = event.value("event").toString();
     const bool matches = busy() && event.value("request") == request;
     const auto key = event.value("key").toString();
     const auto safety = event.value("safety").toString();
@@ -255,7 +299,7 @@ void Invitations::receive(const QJsonObject &event)
             || (type == "invite.redeemed" && !paired(self, key, safety)))
             return uncertain();
         target = key;
-        peerCode = type == "invite.redeemed" ? safety : QString();
+        pendingCode = type == "invite.redeemed" ? safety : QString();
         action = Mapping;
     } else if (type == "contact.decided" && event.value("ok").toBool()) {
         if (action == Accept)
@@ -270,6 +314,11 @@ void Invitations::mapped(const QHash<QString, QString> &contacts)
     if (action != Mapping || !contacts.contains(target))
         return;
     const auto key = target;
+    if (!pendingCode.isEmpty()) {
+        codeKey = key;
+        codeHandle = contacts.value(key);
+        peerCode = pendingCode;
+    }
     finish();
     emit openContact(key);
 }

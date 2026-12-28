@@ -40,7 +40,11 @@ AppController::AppController(DevelopmentProfile profile)
         else
             conversation.suspendMappings();
     });
-    connect(&model, &ContactModel::changed, this, &AppController::changed);
+    connect(&model, &ContactModel::changed, this, [this] {
+        const auto key = model.selection();
+        invitations.checkSelection(key, model.mappings().value(key));
+        emit changed();
+    });
     connect(&manager, &HelperManager::statusChanged, this,
             [this](const QString &helper, const QString &ipc, const QString &error) {
         discardVerification();
@@ -115,6 +119,14 @@ void AppController::connectHelper()
     case HelperManager::ProfileState::Uncertain: current = Uncertain; break;
     }
     emit changed();
+}
+
+void AppController::viewSafetyCode()
+{
+    if (current != Ready || !hasNetwork || !model.current() || !manager.stillVerified())
+        return;
+    const auto key = model.selection();
+    invitations.viewCode(key, model.mappings().value(key));
 }
 
 void AppController::createIdentity()
@@ -274,6 +286,10 @@ void AppController::receive(const QJsonObject &event)
         }
     }
     if (current == Ready && hasNetwork) {
+        if (type == "safety" && !manager.stillVerified()) {
+            rejectIdentity();
+            return;
+        }
         invitations.receive(event);
         if (type == "contact.decided" && model.current())
             invitations.mapped(model.mappings());

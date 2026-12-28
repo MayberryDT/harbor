@@ -24,6 +24,58 @@ private slots:
         qmlRegisterAnonymousType<Conversation>("Harbor.Mobile", 1);
     }
 
+    void completionMapping()
+    {
+        AppController app({});
+        app.current = AppController::Ready;
+        const QString key(64,'b'), other(64,'c');
+        const auto code = QString("aaaa ").repeated(15) + "aaaa / " + QString("bbbb ").repeated(15) + "bbbb";
+        auto *flow = app.invites();
+        QJsonObject sent;
+        flow->transmit = [&](const QJsonObject &op) { sent = op; return true; };
+        flow->start({{"addr",QString(76,'a')},{"guardedDirectInvites",true}});
+        app.chat()->start(QString(64,'a'), "fixture");
+        app.model.resetSession(true);
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"controller", QVariant::fromValue(&app)}});
+        engine.load(QUrl::fromLocalFile(HARBOR_MAIN_QML));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        auto *label = window->findChild<QQuickItem *>("completionStatus");
+        auto *display = window->findChild<QQuickItem *>("displayedCode");
+        QVERIFY(label && display);
+        int sequence = 0;
+        auto project = [&](QString peer, QString state, QString id = "0") {
+            const auto generation = QString::number(++sequence);
+            app.model.receive({{"event","friend.list.begin"},{"generation",generation}});
+            if (!peer.isEmpty())
+                app.model.receive({{"event","friend.info"},{"generation",generation},{"id",id},{"key",peer},
+                                   {"name","Fixture"},{"online",state != "offline"},{"status",state}});
+            app.model.receive({{"event","friend.list.end"},{"generation",generation}});
+        };
+        auto added = [&] {
+            flow->redeem("fixture");
+            flow->receive({{"event","invite.redeemed"},{"kind","direct"},{"request",sent["id"]},
+                           {"key",key},{"safety",code}});
+            flow->mapped(app.model.mappings());
+        };
+        for (const auto &loss : {QString(), other, QString("invalid"), key}) {
+            project(key,"offline");
+            added();
+            QTRY_VERIFY(label->isVisible() && label->property("text") == "Offline");
+            QVERIFY(display->property("text").toString() == code);
+            for (auto state : {"online", "afk"}) {
+                project(key,state);
+                QTRY_VERIFY(label->property("text") == "Connected");
+            }
+            project(loss,"online",loss == key ? "1" : "0");
+            QTRY_VERIFY(!label->isVisible() && flow->receivedCode().isEmpty());
+            QVERIFY(display->property("text").toString().isEmpty());
+            project(key,"online");
+            QVERIFY(!label->isVisible() && flow->receivedCode().isEmpty());
+        }
+    }
+
     void invitationLayout()
     {
         AppController app({});
@@ -175,7 +227,9 @@ private slots:
         auto *editor = window->findChild<QQuickItem *>("editor");
         auto *back = window->findChild<QQuickItem *>("back");
         auto *timeline = window->findChild<QQuickItem *>("timeline");
-        QVERIFY(send && editor && back && timeline);
+        auto *safety = window->findChild<QQuickItem *>("viewSafety");
+        auto *compactSafety = window->findChild<QQuickItem *>("compactSafety");
+        QVERIFY(send && editor && back && timeline && safety && compactSafety);
         auto rect = [](QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); };
         auto arrive = [&](int id) {
             chat.receive({{"event","message"},{"key",key},{"conversation","0"},
@@ -190,6 +244,9 @@ private slots:
             chat.edit("First line 🙂\nSecond line\nThird line");
             QTest::qWait(80);
             qInfo() << size << rect(back) << rect(timeline) << rect(editor) << rect(send);
+            auto *action = window->property("compact").toBool() ? compactSafety : safety;
+            QVERIFY(action->isVisible() && action->isEnabled());
+            QVERIFY(QRectF(QPointF(), size).contains(rect(action)));
             QVERIFY(send->isEnabled() && send->width() > 0 && timeline->height() > 0);
             QVERIFY(rect(send).right() <= size.width() - window->property("keyboardClearance").toInt());
             QVERIFY(rect(send).bottom() <= size.height());
@@ -213,7 +270,7 @@ private slots:
         window->resize(1200, 91);
         QTest::qWait(100);
         const QRectF screen(0, 0, 1200 - 80, 91);
-        for (auto *item : {back, timeline, composer, send})
+        for (auto *item : {back, compactSafety, timeline, composer, send})
             QVERIFY(item->isVisible() && screen.contains(rect(item)));
         QVERIFY(rect(back).right() <= rect(timeline).left());
         QVERIFY(rect(timeline).right() <= rect(composer).left());

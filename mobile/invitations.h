@@ -16,6 +16,7 @@ class Invitations : public QObject {
     Q_PROPERTY(QString feedback READ feedback NOTIFY changed)
     Q_PROPERTY(QString safety READ safety NOTIFY changed)
     Q_PROPERTY(QString receivedCode READ receivedCode NOTIFY changed)
+    Q_PROPERTY(bool loadingCode READ loadingCode NOTIFY changed)
     Q_PROPERTY(bool conflict READ conflict NOTIFY changed)
 public:
     explicit Invitations(std::function<bool(const QJsonObject &)> send);
@@ -32,6 +33,9 @@ public:
     QString feedback() const { return message; }
     QString safety() const { return code; }
     QString receivedCode() const { return peerCode; }
+    bool loadingCode() const { return !codeRequest.isEmpty(); }
+    void viewCode(const QString &key, const QString &handle);
+    void checkSelection(const QString &key, const QString &handle);
     bool conflict() const { return blocked; }
 
     Q_INVOKABLE void create(bool approval, bool brief);
@@ -44,9 +48,11 @@ public:
 signals:
     void changed();
     void contextChanged();
+    void codeInvalidated();
     void reconcile();
     void openContact(const QString &key);
 private:
+    friend class RenderTest;
     enum Action { Idle, Create, Revoke, Replace, Redeem, Accept, Decline, Mapping };
     void submit(Action action, QJsonObject operation);
     void finish(const QString &note = {});
@@ -54,7 +60,8 @@ private:
     void clearLink();
     bool live() const;
     std::function<bool(const QJsonObject &)> transmit;
-    QTimer deadline, clock;
+    QTimer deadline, clock, codeDeadline;
+    QString codeRequest, codeKey, codeHandle, pendingCode;
     Action action = Idle;
     QString request, url, message, claimant, code, target, peerCode, self;
     qint64 expires = 0;

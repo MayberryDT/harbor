@@ -248,6 +248,8 @@ bool HarborClient::invitationRequest(const QJsonObject &request)
     const bool direct = request.value("kind") == "direct";
     return verified && stillVerified()
         && ((direct && (op == "invite.create" || op == "invite.revoke" || op == "invite.redeem"))
+            || (op == "safety.get" && request.contains("id") && request.contains("conversation")
+                && request.contains("key"))
             || (op == "contact.decide" && request.contains("key") && request.contains("payload")))
         && send(request);
 }
