@@ -123,9 +123,18 @@ the completion screen. A later snapshot cannot restore a stale code.
   direct state home cleanup, reused handle binding and the removal journal.
   Phase 8 stopped at the previously reproduced post-delivery history
   failure check. Repeat sanitizer and storage checks on a supported host.
-- **Physical evidence.** A disposable Wayland window was launched. No new
-  operator observations were available for the steps below. The earlier
-  Pixel results are recorded separately and predate the fixes.
+- **Physical Pixel 6 retest.** Dennis pasted the current desktop approval
+  link directly into the invitation field and verified it before Add.
+  The desktop showed a pending request. With approval still pending,
+  Dennis closed Harbor. The same disposable Pixel profile was reopened.
+  Both contacts persisted. Dennis confirmed that the full safety code
+  retrieved through **View safety code** matched the desktop request
+  and that messages arrived in both directions after approval.
+- **Scope of the retest.** The mirror's Paste button used an earlier
+  clipboard entry. Explicitly pasting the current link added a second
+  desktop identity. Same-peer retry after decline remains verified by
+  the automated relay test only. Dennis confirmed the desktop revoke
+  prompt, but rejection of the revoked link was not tested physically.
 
 ### Physical retest procedure
 
@@ -241,7 +250,7 @@ failures and eight passes.
   It expects acceptance of protocol 7 while Service.qml requires 17.
   Quickshell warned about its Qt 6.12.0 build on the 6.12.1 runtime.
 
-## Physical evidence
+## Earlier physical evidence on 27 December 2026
 
 Dennis saw the invitation choices on the Pixel mirror and opened a fresh
 desktop client directly with Python from the installed plugin directory.
@@ -271,7 +280,9 @@ could not exchange messages. That is consistent with a local addition
 without remote acceptance. The desktop receives no explicit decline
 event, so offline status by itself cannot prove a decline.
 
-Physical checks awaiting separate confirmation include full safety code
-comparison, cancellation, revocation, wall-clock expiry and keyboard-open
-rotation. On a mismatch, decline and stop. Report observations only.
+The [28 December retest](#review-follow-up-on-28-december-2026) covers full
+safety comparison after restart. Physical checks still open include
+same-peer retry, cancellation, revoke and replacement behavior, five-minute
+expiry and keyboard-open rotation. On a mismatch, decline and stop.
+Report observations only.
 Keep links, identities and codes private.
