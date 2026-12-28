@@ -27,6 +27,10 @@ retains its existing startup behavior.
   end event. Invalid data and disconnection invalidate the projection.
   Selection refers to the stable public key internally. The QML delegate
   receives display name, presence and unread count and renders plain text.
+- `mobile/invitations.*` projects [direct invitations](SLICE-2B-INVITATIONS.md)
+  after the same status probe. A matching helper must advertise guarded
+  direct operations. The controller releases a chat only for a returned or
+  explicitly approved stable key in the published contact model.
 - `mobile/conversation.*` projects keyed direct events and correlates history
   and outgoing requests. Drafts and unresolved sends live in process memory.
   See [Slice 1B](SLICE-1B-MESSAGING.md) for receipt and reconnect behavior.

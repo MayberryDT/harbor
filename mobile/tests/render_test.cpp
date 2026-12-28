@@ -1,5 +1,6 @@
 #include "appcontroller.h"
 #include <QQmlApplicationEngine>
+#include <QClipboard>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QtTest>
@@ -19,7 +20,117 @@ private slots:
     void initTestCase()
     {
         qmlRegisterUncreatableType<AppController>("Harbor.Mobile", 1, 0, "AppController", "fixture");
+        qmlRegisterAnonymousType<Invitations>("Harbor.Mobile", 1);
         qmlRegisterAnonymousType<Conversation>("Harbor.Mobile", 1);
+    }
+
+    void completionMapping()
+    {
+        AppController app({});
+        app.current = AppController::Ready;
+        const QString key(64,'b'), other(64,'c');
+        const auto code = QString("aaaa ").repeated(15) + "aaaa / " + QString("bbbb ").repeated(15) + "bbbb";
+        auto *flow = app.invites();
+        QJsonObject sent;
+        flow->transmit = [&](const QJsonObject &op) { sent = op; return true; };
+        flow->start({{"addr",QString(76,'a')},{"guardedDirectInvites",true}});
+        app.chat()->start(QString(64,'a'), "fixture");
+        app.model.resetSession(true);
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"controller", QVariant::fromValue(&app)}});
+        engine.load(QUrl::fromLocalFile(HARBOR_MAIN_QML));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        auto *label = window->findChild<QQuickItem *>("completionStatus");
+        auto *display = window->findChild<QQuickItem *>("displayedCode");
+        QVERIFY(label && display);
+        int sequence = 0;
+        auto project = [&](QString peer, QString state, QString id = "0") {
+            const auto generation = QString::number(++sequence);
+            app.model.receive({{"event","friend.list.begin"},{"generation",generation}});
+            if (!peer.isEmpty())
+                app.model.receive({{"event","friend.info"},{"generation",generation},{"id",id},{"key",peer},
+                                   {"name","Fixture"},{"online",state != "offline"},{"status",state}});
+            app.model.receive({{"event","friend.list.end"},{"generation",generation}});
+        };
+        auto added = [&] {
+            flow->redeem("fixture");
+            flow->receive({{"event","invite.redeemed"},{"kind","direct"},{"request",sent["id"]},
+                           {"key",key},{"safety",code}});
+            flow->mapped(app.model.mappings());
+        };
+        for (const auto &loss : {QString(), other, QString("invalid"), key}) {
+            project(key,"offline");
+            added();
+            QTRY_VERIFY(label->isVisible() && label->property("text") == "Offline");
+            QVERIFY(display->property("text").toString() == code);
+            for (auto state : {"online", "afk"}) {
+                project(key,state);
+                QTRY_VERIFY(label->property("text") == "Connected");
+            }
+            project(loss,"online",loss == key ? "1" : "0");
+            QTRY_VERIFY(!label->isVisible() && flow->receivedCode().isEmpty());
+            QVERIFY(display->property("text").toString().isEmpty());
+            project(key,"online");
+            QVERIFY(!label->isVisible() && flow->receivedCode().isEmpty());
+        }
+    }
+
+    void invitationLayout()
+    {
+        AppController app({});
+        app.current = AppController::Ready;
+        app.invites()->start({{"guardedDirectInvites",true},{"addr",QString(76,'a')}});
+        QQmlApplicationEngine engine;
+        engine.setInitialProperties({{"controller", QVariant::fromValue(&app)}});
+        engine.load(QUrl::fromLocalFile(HARBOR_MAIN_QML));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        auto item = [window](const char *name) { return window->findChild<QQuickItem *>(name); };
+        auto bounds = [](QQuickItem *i) { return i->mapRectToScene(QRectF(QPointF(), i->size())); };
+        auto *field = item("invitationInput");
+        auto *add = item("redeem");
+        QVERIFY(field && add && item("addContact") && item("useInvitation"));
+        QTest::qWait(100);
+        QTest::mouseClick(window, Qt::LeftButton, {}, bounds(item("addContact")).center().toPoint());
+        QTRY_VERIFY(item("useInvitation")->isVisible());
+        QTest::qWait(100);
+        QTest::mouseClick(window, Qt::LeftButton, {}, bounds(item("useInvitation")).center().toPoint());
+        QTRY_VERIFY(field->isVisible());
+        QVERIFY(!add->isEnabled());
+        if (QGuiApplication::platformName() == "offscreen") {
+            auto *clipboard = QGuiApplication::clipboard();
+            clipboard->setText("fixture");
+            QTest::qWait(100);
+            QVERIFY(field->property("text").toString().isEmpty());
+            QTest::mouseClick(window, Qt::LeftButton, {}, bounds(item("pasteInvitation")).center().toPoint());
+            QTRY_VERIFY(field->property("text").toString() == "fixture");
+        } else {
+            field->setProperty("text", "fixture");
+        }
+        field->forceActiveFocus();
+        for (const QSize size : {QSize(300,540), QSize(1200,91)}) {
+            window->resize(size);
+            QTest::qWait(150);
+            QRectF usable(0, 0, size.width() - (size.height() < 100 ? 80 : 0), size.height());
+            QVERIFY(add->isEnabled() && usable.contains(bounds(add)));
+            QVERIFY(field->width() >= 120 && usable.contains(bounds(field)));
+        }
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!field->isVisible() && field->property("text").toString().isEmpty());
+        QVERIFY(!app.invites()->busy());
+        if (QGuiApplication::platformName() == "offscreen") {
+            window->resize(300, 540);
+            app.invites()->receive({{"event","invite"},{"op","status"},{"url","synthetic&k=direct&"},
+                                    {"expires",QDateTime::currentSecsSinceEpoch()+60}});
+            for (auto name : {"addContact", "shareInvitation", "copyInvitation"}) {
+                QTest::qWait(100);
+                QVERIFY(item(name) && item(name)->isVisible());
+                QVERIFY(QGuiApplication::clipboard()->text() == "fixture");
+                QTest::mouseClick(window, Qt::LeftButton, {}, bounds(item(name)).center().toPoint());
+            }
+            QTRY_VERIFY(QGuiApplication::clipboard()->text() == app.invites()->link());
+        }
     }
 
     void profileLayout()
@@ -116,7 +227,9 @@ private slots:
         auto *editor = window->findChild<QQuickItem *>("editor");
         auto *back = window->findChild<QQuickItem *>("back");
         auto *timeline = window->findChild<QQuickItem *>("timeline");
-        QVERIFY(send && editor && back && timeline);
+        auto *safety = window->findChild<QQuickItem *>("viewSafety");
+        auto *compactSafety = window->findChild<QQuickItem *>("compactSafety");
+        QVERIFY(send && editor && back && timeline && safety && compactSafety);
         auto rect = [](QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); };
         auto arrive = [&](int id) {
             chat.receive({{"event","message"},{"key",key},{"conversation","0"},
@@ -131,6 +244,9 @@ private slots:
             chat.edit("First line 🙂\nSecond line\nThird line");
             QTest::qWait(80);
             qInfo() << size << rect(back) << rect(timeline) << rect(editor) << rect(send);
+            auto *action = window->property("compact").toBool() ? compactSafety : safety;
+            QVERIFY(action->isVisible() && action->isEnabled());
+            QVERIFY(QRectF(QPointF(), size).contains(rect(action)));
             QVERIFY(send->isEnabled() && send->width() > 0 && timeline->height() > 0);
             QVERIFY(rect(send).right() <= size.width() - window->property("keyboardClearance").toInt());
             QVERIFY(rect(send).bottom() <= size.height());
@@ -154,7 +270,7 @@ private slots:
         window->resize(1200, 91);
         QTest::qWait(100);
         const QRectF screen(0, 0, 1200 - 80, 91);
-        for (auto *item : {back, timeline, composer, send})
+        for (auto *item : {back, compactSafety, timeline, composer, send})
             QVERIFY(item->isVisible() && screen.contains(rect(item)));
         QVERIFY(rect(back).right() <= rect(timeline).left());
         QVERIFY(rect(timeline).right() <= rect(composer).left());

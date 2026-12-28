@@ -12,7 +12,8 @@ add_executable(protocol_test tests/protocol_test.cpp)
 target_link_libraries(protocol_test PRIVATE harbor_protocol Qt6::Test)
 add_test(NAME protocol_test COMMAND protocol_test)
 
-add_library(harbor_client harborclient.cpp helpermanager.cpp contactmodel.cpp conversation.cpp)
+add_library(harbor_client harborclient.cpp helpermanager.cpp contactmodel.cpp conversation.cpp invitations.cpp)
+target_link_libraries(harbor_client PUBLIC Qt6::Gui)
 target_link_libraries(harbor_client PUBLIC harbor_protocol Qt6::Network)
 
 add_executable(client_test tests/client_test.cpp appcontroller.cpp)

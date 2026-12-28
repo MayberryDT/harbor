@@ -3,8 +3,15 @@
 #include "contactmodel.h"
 #include "conversation.h"
 #include "helpermanager.h"
+#include "invitations.h"
 
 #include <QtQml/qqmlregistration.h>
+
+struct InvitationRegistration {
+    Q_GADGET
+    QML_FOREIGN(Invitations)
+    QML_ANONYMOUS
+};
 
 struct ConversationRegistration {
     Q_GADGET
@@ -20,6 +27,7 @@ class AppController : public QObject {
     Q_PROPERTY(QString nickname READ nickname NOTIFY changed)
     Q_PROPERTY(QString feedback READ feedback NOTIFY changed)
     Q_PROPERTY(bool pending READ pending NOTIFY changed)
+    Q_PROPERTY(Invitations *invites READ invites CONSTANT)
     Q_PROPERTY(Conversation *chat READ chat CONSTANT)
     Q_PROPERTY(QAbstractItemModel *contacts READ contacts CONSTANT)
     Q_PROPERTY(int contactCount READ contactCount NOTIFY changed)
@@ -47,12 +55,14 @@ public:
     Q_INVOKABLE void unlock(const QString &passphrase);
     Q_INVOKABLE void saveNickname(const QString &nickname);
     explicit AppController(DevelopmentProfile profile);
+    Invitations *invites() { return &invitations; }
     Conversation *chat() { return &conversation; }
     QAbstractItemModel *contacts() { return &model; }
     int contactCount() const { return model.count(); }
     bool contactsCurrent() const { return model.current(); }
     QString selectedName() const { return model.selectedName(); }
     QString selectedPresence() const { return model.selectedPresence(); }
+    Q_INVOKABLE void viewSafetyCode();
     Q_INVOKABLE void selectContact(int row) { model.select(row); conversation.open(model.selection()); }
     QString helper() const { return helperText; }
     QString ipc() const { return ipcText; }
@@ -84,6 +94,7 @@ private:
     QString name;
     QString request;
     QString submittedName;
+    QString profileKey;
     QString probeId;
     QJsonObject candidate;
     QList<QJsonObject> staged;
@@ -94,6 +105,7 @@ private:
     ContactModel model;
     HelperManager manager;
     Conversation conversation;
+    Invitations invitations;
     QString helperText;
     QString ipcText;
     QString networkText;

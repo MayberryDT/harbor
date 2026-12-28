@@ -1285,6 +1285,45 @@ int omaq_tox_friend_add(struct omaq_tox *t, const char *addr_hex, const char *ms
 	return 0;
 }
 
+/* toxcore caches requesters by public key across nospam rotations. Its
+ * public API clears a single cache entry on friend deletion. Reserve an
+ * unconfirmed outbound slot and immediately discard it, synchronously,
+ * without accepting, iterating, sending, saving or publishing a contact. */
+int omaq_tox_forget_request(struct omaq_tox *t, const uint8_t *pk)
+{
+	uint8_t address[TOX_ADDRESS_SIZE] = {0};
+	Tox_Err_Friend_Add added;
+	Tox_Err_Friend_Delete deleted;
+
+	if (!t || !t->tox || !pk || omaq_tox_friend_by_pk(t, pk) != UINT32_MAX)
+		return 0;
+	memcpy(address, pk, TOX_PUBLIC_KEY_SIZE);
+	for (size_t i = 0; i < sizeof(address) - 2; i++)
+		address[sizeof(address) - 2 + i % 2] ^= address[i];
+	uint32_t slot = tox_friend_add(t->tox, address, (const uint8_t *)"-", 1, &added);
+	if (added != TOX_ERR_FRIEND_ADD_OK)
+		return -1;
+	return tox_friend_delete(t->tox, slot, &deleted) ? 0 : -1;
+}
+
+int omaq_tox_friend_never_connected(struct omaq_tox *t, uint32_t friend_number)
+{
+	Tox_Err_Friend_Get_Last_Online err;
+	return t && t->tox && !omaq_tox_friend_online(t, friend_number) &&
+		tox_friend_get_last_online(t->tox, friend_number, &err) == 0 &&
+		err == TOX_ERR_FRIEND_GET_LAST_ONLINE_OK;
+}
+
+int omaq_tox_address_valid(const char *addr_hex)
+{
+	uint8_t addr[TOX_ADDRESS_SIZE], checksum[2] = {0};
+	if (!addr_hex || strlen(addr_hex) != sizeof(addr) * 2 || hex_in(addr_hex, addr, sizeof(addr)))
+		return 0;
+	for (size_t i = 0; i < sizeof(addr); i++)
+		checksum[i % 2] ^= addr[i];
+	return !checksum[0] && !checksum[1];
+}
+
 int omaq_tox_friend_reinvite(struct omaq_tox *t,const char *addr_hex,const char *msg,uint32_t *fn_out)
 {
     uint8_t addr[TOX_ADDRESS_SIZE];

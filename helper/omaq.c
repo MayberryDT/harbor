@@ -1,7 +1,7 @@
 #define _DEFAULT_SOURCE
 
 #if defined(HAVE_TOX) && defined(HAVE_SIGNAL)
-#define HARBOR_UI_CAPABILITIES "\"bearerInvites\":true,\"deviceManagement\":1,"
+#define HARBOR_UI_CAPABILITIES "\"guardedDirectInvites\":true,\"bearerInvites\":true,\"deviceManagement\":1,"
 #else
 #define HARBOR_UI_CAPABILITIES "\"bearerInvites\":false,\"deviceManagement\":0,"
 #endif
@@ -3912,6 +3912,15 @@ static void clear_invite(void)
 				g_issued_id, g_issued_url, &g_issued_exp,
 				&g_issued_is_group, g_issued_group);
 	g_pending_announced = 0;
+}
+
+/* Mobile echoes the exact branded link from authenticated status. */
+static int current_direct_link(const char *payload)
+{
+	return !g_issued_is_group && g_issued_exp > (int64_t)time(NULL) &&
+		strncmp(g_issued_url, "omaq://", 7) == 0 &&
+		strncmp(payload, "harbor://", 9) == 0 &&
+		strcmp(payload + 9, g_issued_url + 7) == 0;
 }
 
 static void clear_invite_and_emit(void)
@@ -11154,11 +11163,19 @@ static void rendezvous_tick(void) {
     int count=harbor_rendezvous_list(home_dir(),keys);
     for(int i=0;i<count;i++){
         struct harbor_rendezvous r;if(harbor_rendezvous_get(home_dir(),keys[i],&r))continue;
-        if((uint64_t)time(NULL)>=r.expires){(void)harbor_rendezvous_drop(home_dir(),keys[i]);continue;}
         unsigned char bytes[32];if(endpoint_key(keys[i],bytes))continue;
         uint32_t friend=omaq_tox_friend_by_pk(g_tox,bytes);
-        if(friend==UINT32_MAX || !friend_has_pin(friend))continue;
-        if(ratchet_has_session_friend(friend)){(void)harbor_rendezvous_drop(home_dir(),keys[i]);continue;}
+        if(friend==UINT32_MAX || ratchet_has_session_friend(friend)){
+            (void)harbor_rendezvous_drop(home_dir(),keys[i]);
+            continue;
+        }
+        if ((uint64_t)time(NULL) >= r.expires) {
+            /* Keep bounded proof of an outgoing attempt, never a usable expired token. */
+            if (r.expires != 1)
+                (void)harbor_rendezvous_put(home_dir(), keys[i], "-", 1);
+            continue;
+        }
+        if (!friend_has_pin(friend)) continue;
         char wire[160];snprintf(wire,sizeof(wire),"HPI2|%s|rk=%s",r.invite,rk);
         (void)endpoint_send(keys[i],wire);
         if(omaq_tox_friend_online(g_tox,friend))(void)request_ratchet_session(friend);
@@ -12172,6 +12189,11 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
             return 0;
         }
 #ifdef HAVE_TOX
+		if (!strcmp(op->kind, "direct") && op->has_replace && !op->replace &&
+		    g_issued_url[0] && g_issued_exp > (int64_t)time(NULL)) {
+			emit_identity_error("busy", op->request);
+			return 0;
+		}
 		if ((strcmp(op->kind, "direct") == 0 ||
 		     (strcmp(op->kind, "group") == 0 && !op->id[0])) &&
 		    omaq_invite_issue_busy(&g_pending_invite, g_have_gauth,
@@ -12368,6 +12390,10 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 			emit_identity_error("invite_expired", op->id);
 			return 0;
 		}
+		if (!strcmp(op->kind, "direct") && inv.kind != INVITE_DIRECT) {
+			emit_identity_error("direct_invite_required", op->id);
+			return 0;
+		}
         if (!strcmp(op->kind, "device")) {
             if (inv.kind != INVITE_DIRECT) {
                 emit_identity_error("device_invite_required", op->id);
@@ -12486,13 +12512,39 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 				emit_identity_error("invite_self", op->id);
 				return 0;
 			}
-			int promote_probe=0;
-            if (friend_for_addr(inv.tox_addr, &fn) == 0) {
+			int replace_transport = 0, retry_pending = 0;
+			if (friend_for_addr(inv.tox_addr, &fn) == 0) {
 #ifdef HAVE_SIGNAL
-                promote_probe=endpoint_owned(contact_key);
+				replace_transport = endpoint_owned(contact_key);
+				if (!replace_transport && !strcmp(op->kind, "direct") && op->id[0]) {
+					char pin[65], escaped[512], event[800];
+					struct harbor_rendezvous previous;
+					if (device_peer_pin(contact_key, pin) || strcmp(pin, inv.rk) ||
+					    omaq_json_escape(op->id, escaped, sizeof(escaped))) {
+						emit_identity_error("safety_key_changed", op->id);
+						return 0;
+					}
+					/* A fresh explicit Add can replace an unanswered Tox request.
+					 * Offline alone says nothing about prior acceptance. */
+					retry_pending = !harbor_rendezvous_get(home_dir(), contact_key, &previous) &&
+						strcmp(previous.invite, inv.id) && !ratchet_has_session_friend(fn) &&
+						omaq_tox_friend_never_connected(g_tox, fn);
+					if (!retry_pending) {
+						snprintf(event, sizeof(event),
+							 "{\"event\":\"invite.existing\",\"kind\":\"direct\","
+							 "\"key\":\"%s\",\"request\":\"%s\"}", contact_key, escaped);
+						emit(event);
+						emit_friends();
+						return 0;
+					}
+					replace_transport = 1;
+				}
 #endif
-                if(!promote_probe){emit_identity_error("contact_exists",op->id);return 0;}
-            }
+				if (!replace_transport) {
+					emit_identity_error("contact_exists", op->id);
+					return 0;
+				}
+			}
 #if OMAQ_PROTOCOL_VERSION >= 16
 			if (op->id[0]) {
 				if (omaq_direct_redeemed_event(redeemed_event,
@@ -12504,20 +12556,31 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 				have_redeemed_event = 1;
 			}
 #endif
-            if(harbor_rendezvous_put(home_dir(),contact_key,inv.id,(uint64_t)inv.expiry)){
-                emit_identity_error("invite_rendezvous_failed",op->id);return 0;
-            }
+			if (replace_transport && !omaq_tox_address_valid(inv.tox_addr)) {
+				emit_identity_error("invite_rejected", op->id);
+				return 0;
+			}
 			if (omaq_direct_state_add_begin(home_dir(), contact_key, inv.rk) != 0) {
 				emit_identity_error("direct_state_migration_failed", op->id);
 				return 0;
 			}
-			if (!promote_probe && !direct_friend_capacity_available()) {
+			if (!replace_transport && !direct_friend_capacity_available()) {
 				(void)omaq_direct_state_add_finish(home_dir());
 				emit_identity_error("contact_limit", op->id);
 				return 0;
 			}
-			add_rc = promote_probe ? omaq_tox_friend_reinvite(g_tox,inv.tox_addr,request,&fn) : omaq_tox_friend_add(g_tox, inv.tox_addr, request, &fn);
+			/* A crash before the native save must leave a retryable attempt,
+			 * never a live token for a request we have not replaced yet. */
+			if (harbor_rendezvous_put(home_dir(), contact_key, retry_pending ? "-" : inv.id,
+						  retry_pending ? 1 : (uint64_t)inv.expiry)) {
+				(void)omaq_direct_state_add_finish(home_dir());
+				emit_identity_error("invite_rendezvous_failed", op->id);
+				return 0;
+			}
+			add_rc = replace_transport ? omaq_tox_friend_reinvite(g_tox,inv.tox_addr,request,&fn) : omaq_tox_friend_add(g_tox, inv.tox_addr, request, &fn);
 			if (add_rc != 0) {
+				if (!retry_pending)
+					(void)harbor_rendezvous_drop(home_dir(), contact_key);
 				if (add_rc == OMAQ_TOX_ADD_STATE_FAILED)
 					fail_direct_state_backend();
 				else
@@ -12527,7 +12590,7 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 			}
 #ifdef HAVE_SIGNAL
 			{
-				if (set_friend_ratchet_pin(fn, inv.rk) != 0) {
+				if (!retry_pending && set_friend_ratchet_pin(fn, inv.rk) != 0) {
 					if (omaq_tox_friend_delete(g_tox, fn) != 0 ||
 					    migrate_direct_state() != 0)
 						fail_direct_state_backend();
@@ -12539,6 +12602,11 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 			if (migrate_direct_state() != 0) {
 				fail_direct_state_backend();
 				emit_identity_error("direct_state_migration_failed", op->id);
+				return 0;
+			}
+			if (retry_pending &&
+			    harbor_rendezvous_put(home_dir(), contact_key, inv.id, (uint64_t)inv.expiry)) {
+				emit_identity_error("invite_rendezvous_failed", op->id);
 				return 0;
 			}
 #if OMAQ_PROTOCOL_VERSION >= 16
@@ -12559,6 +12627,11 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 	}
 	if (strcmp(op->op, "invite.revoke") == 0) {
 #ifdef HAVE_TOX
+		if (!strcmp(op->kind, "direct") &&
+		    (!current_direct_link(op->payload) || g_pending_invite.used)) {
+			emit_identity_error("invite_changed", op->request);
+			return 0;
+		}
 		clear_invite();
 #endif
 		emit_invite_state("", 0, "revoke", op->request);
@@ -12613,6 +12686,13 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 	}
 	if (strcmp(op->op, "contact.decide") == 0) {
 #ifdef HAVE_TOX
+		if ((op->field_mask & OMAQ_JSON_FIELD_PAYLOAD) &&
+		    (!current_direct_link(op->payload) || !g_pending_invite.used ||
+		     !g_pending_announced || g_issued_bearer ||
+		     (op->accept && g_invite_conflicts.count))) {
+			emit_contact_decided(op->id, "invite_changed");
+			return 0;
+		}
 		if (g_tox && g_have_gpending && g_gpending_announced && g_have_gauth) {
 #if OMAQ_PROTOCOL_VERSION >= 16
 			if ((op->field_mask & OMAQ_JSON_FIELD_KEY) != 0) {
@@ -12787,7 +12867,7 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 		if (g_tox && g_pending_invite.used) {
 #if OMAQ_PROTOCOL_VERSION >= 16
 			if (!g_issued_is_group &&
-			    (op->field_mask != (OMAQ_JSON_FIELD_OP | OMAQ_JSON_FIELD_ID |
+			    ((op->field_mask & ~OMAQ_JSON_FIELD_PAYLOAD) != (OMAQ_JSON_FIELD_OP | OMAQ_JSON_FIELD_ID |
 					       OMAQ_JSON_FIELD_KEY | OMAQ_JSON_FIELD_ACCEPT) ||
 			     !omaq_pending_invite_key_matches(&g_pending_invite,
 						      op->key))) {
@@ -12891,6 +12971,12 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 						(void)omaq_file_send_avatar_begin(g_tox, fn, selfav, hid, NULL);
 				}
 				emit_contact_decided(op->id, NULL);
+				return 0;
+			}
+			if (!g_issued_is_group && omaq_tox_forget_request(g_tox, g_pending_invite.public_key)) {
+				clear_invite_and_emit();
+				fail_direct_state_backend();
+				emit_contact_decided(op->id, "direct_state_migration_failed");
 				return 0;
 			}
 			clear_invite_and_emit();

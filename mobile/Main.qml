@@ -81,6 +81,16 @@ ApplicationWindow {
         implicitWidth: implicitContentWidth + leftPadding + rightPadding
     }
 
+    component SafetyAction: Action {
+        text: window.compact ? qsTr("Safety") : qsTr("View safety code")
+        Accessible.name: qsTr("View safety code")
+        enabled: window.controller.contactsCurrent && !window.invites.busy
+        onClicked: {
+            window.showInvite("safety")
+            window.controller.viewSafetyCode()
+        }
+    }
+
     component NavigationTab: TabButton {
         id: tab
         implicitHeight: theme.touch
@@ -107,7 +117,7 @@ ApplicationWindow {
     TabBar {
         id: tabs
         objectName: "tabs"
-        visible: window.ready && !window.compact
+        visible: window.ready && !window.journey && !window.compact
         width: window.shortLandscape ? 320 : parent.width
         y: window.shortLandscape ? Math.max(0, (parent.height - window.keyboardOverlap - height) / 2) : 0
         NavigationTab { text: qsTr("Contacts") }
@@ -248,8 +258,295 @@ ApplicationWindow {
         }
     }
 
+    readonly property var invites: controller.invites
+    property string journey: ""
+    function showInvite(page: string) {
+        invitationInput.text = ""
+        if (page !== "added" && page !== "safety")
+            invites.dismissCode()
+        confirmAction = ""
+        showLink.checked = false
+        matched.checked = false
+        invitationScroll.positionAtTop()
+        journey = page
+        if (page !== "use")
+            InputMethod.hide()
+    }
+    property string confirmAction: ""
+    onReadyChanged: if (!ready && journey) showInvite("")
+    Connections {
+        target: window.invites
+        function onContextChanged() {
+            window.confirmAction = ""
+            matched.checked = false
+            showLink.checked = false
+            if (window.journey === "share")
+                invitationScroll.positionAtTop()
+        }
+        function onCodeInvalidated() {
+            if (window.journey === "added" || window.journey === "safety")
+                window.showInvite("")
+        }
+        function onOpenContact() {
+            tabs.currentIndex = 0
+            window.showInvite(window.invites.receivedCode ? "added" : "")
+        }
+    }
+    Shortcut {
+        sequence: "Escape"
+        enabled: window.journey !== "" && !window.invites.busy
+        onActivated: window.showInvite("")
+    }
+    ScrollView {
+        id: invitationScroll
+        function positionAtTop() { (contentItem as Flickable).contentY = 0 }
+        visible: window.ready && window.journey !== ""
+        anchors.fill: parent
+        anchors.margins: theme.gap
+        anchors.bottomMargin: Math.max(theme.gap, window.keyboardOverlap)
+        anchors.rightMargin: window.shortLandscape ? window.keyboardClearance : theme.gap
+        contentWidth: availableWidth
+        clip: true
+        ColumnLayout {
+            width: invitationScroll.availableWidth
+            spacing: theme.gap
+            RowLayout {
+                visible: !(window.shortLandscape && window.journey === "use")
+                Action {
+                    text: window.journey === "added" ? qsTr("Open chat") : qsTr("Back")
+                    enabled: !window.invites.busy
+                    onClicked: window.showInvite("")
+                }
+                StatusLabel {
+                    Layout.fillWidth: true
+                    font.pixelSize: theme.title
+                    text: window.journey === "added" ? qsTr("Added locally")
+                        : window.journey === "safety" ? qsTr("Safety code")
+                        : window.journey === "share" ? qsTr("Invite someone")
+                        : window.journey === "use" ? qsTr("Use an invitation") : qsTr("Add contact")
+                }
+            }
+            StatusLabel {
+                visible: window.journey !== "safety" && (window.invites.busy || text.length > 0)
+                Layout.fillWidth: true
+                color: theme.accent
+                text: window.invites.busy ? qsTr("Waiting for the helper…") : window.invites.feedback
+            }
+            StatusLabel {
+                Layout.fillWidth: true
+                visible: window.journey !== "safety" && !window.invites.available
+                text: qsTr("Direct invitations unavailable. Check the helper version or other active invitations.")
+            }
+            ColumnLayout {
+                visible: window.journey === "menu"
+                Layout.fillWidth: true
+                Action {
+                    Layout.fillWidth: true
+                    objectName: "shareInvitation"
+                    text: window.invites.safety ? qsTr("Review contact request") : qsTr("Invite someone")
+                    enabled: window.invites.available
+                    onClicked: window.showInvite("share")
+                }
+                Action {
+                    Layout.fillWidth: true
+                    objectName: "useInvitation"
+                    text: qsTr("Use an invitation")
+                    enabled: window.invites.available
+                    onClicked: window.showInvite("use")
+                }
+            }
+            GridLayout {
+                visible: window.journey === "use"
+                Layout.fillWidth: true
+                columns: window.shortLandscape ? 5 : 1
+                Action {
+                    visible: window.shortLandscape
+                    text: qsTr("Back")
+                    enabled: !window.invites.busy
+                    onClicked: window.showInvite("")
+                }
+                StatusLabel {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: window.shortLandscape ? 290 : 9999
+                    text: qsTr("Add a person only. Verify the sender privately before adding.")
+                }
+                TextField {
+                    id: invitationInput
+                    objectName: "invitationInput"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 120
+                    Layout.preferredHeight: theme.touch
+                    font.pixelSize: theme.body
+                    placeholderText: qsTr("Invitation link")
+                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhSensitiveData | Qt.ImhNoAutoUppercase
+                    enabled: !window.invites.busy
+                }
+                Action {
+                    objectName: "pasteInvitation"
+                    text: qsTr("Paste")
+                    enabled: !window.invites.busy
+                    onClicked: invitationInput.paste()
+                }
+                Action {
+                    objectName: "redeem"
+                    text: qsTr("Add")
+                    enabled: window.invites.available && !window.invites.busy && invitationInput.text.length > 0
+                    onClicked: {
+                        window.invites.redeem(invitationInput.text)
+                        invitationInput.text = ""
+                        InputMethod.hide()
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: window.journey === "share" && !window.invites.safety
+                enabled: !window.invites.busy && window.invites.available
+                StatusLabel {
+                    Layout.fillWidth: true
+                    visible: window.invites.link.length > 0
+                    text: window.invites.policy + "\n" + window.invites.expiry
+                }
+                RowLayout {
+                    visible: window.invites.link.length > 0
+                    Action {
+                        objectName: "copyInvitation"
+                        text: qsTr("Copy link")
+                        onClicked: window.invites.copyLink()
+                    }
+                    Action {
+                        id: showLink
+                        checkable: true
+                        text: checked ? qsTr("Hide link") : qsTr("Show link")
+                    }
+                }
+                StatusLabel {
+                    visible: showLink.checked
+                    Layout.fillWidth: true
+                    text: visible ? window.invites.link : ""
+                    wrapMode: Text.WrapAnywhere
+                }
+                StatusLabel {
+                    Layout.fillWidth: true
+                    visible: !window.confirmAction
+                    text: window.invites.link ? qsTr("Replacement settings") : qsTr("New invitation")
+                }
+                CheckBox {
+                    id: approval
+                    visible: !window.confirmAction
+                    enabled: window.invites.standard
+                    checked: !window.invites.standard
+                    text: qsTr("Require my approval")
+                    font.pixelSize: theme.detail
+                    implicitHeight: theme.touch
+                }
+                StatusLabel {
+                    Layout.fillWidth: true
+                    visible: !window.confirmAction
+                    text: approval.checked ? qsTr("Compare safety codes before accepting.")
+                          : qsTr("Anyone with this link can add you once. Send it privately.")
+                }
+                ComboBox {
+                    id: lifetime
+                    visible: !window.confirmAction
+                    Layout.fillWidth: true
+                    implicitHeight: theme.touch
+                    model: [qsTr("24 hours"), qsTr("5 minutes")]
+                    font.pixelSize: theme.body
+                }
+                Action {
+                    visible: !window.invites.link
+                    text: qsTr("Create link")
+                    onClicked: window.invites.create(approval.checked, lifetime.currentIndex === 1)
+                }
+                RowLayout {
+                    visible: window.invites.link.length > 0 && !window.confirmAction
+                    Action { text: qsTr("Revoke"); onClicked: window.confirmAction = "revoke" }
+                    Action { text: qsTr("New link"); onClicked: window.confirmAction = "replace" }
+                }
+                StatusLabel {
+                    Layout.fillWidth: true
+                    visible: window.confirmAction.length > 0
+                    text: window.confirmAction === "replace" ? qsTr("Revoke this link and create a new one?")
+                                                            : qsTr("Revoke this invitation link?")
+                }
+                RowLayout {
+                    visible: window.confirmAction.length > 0
+                    Action { text: qsTr("Cancel"); onClicked: window.confirmAction = "" }
+                    Action {
+                        text: window.confirmAction === "replace" ? qsTr("Replace") : qsTr("Revoke")
+                        onClicked: {
+                            window.invites.revoke(window.confirmAction === "replace", approval.checked, lifetime.currentIndex === 1)
+                            window.confirmAction = ""
+                        }
+                    }
+                }
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                visible: window.journey === "added" || window.journey === "safety"
+                         || (window.journey === "share" && !!window.invites.safety)
+                StatusLabel {
+                    Layout.fillWidth: true
+                    objectName: "completionStatus"
+                    text: window.journey === "share" ? qsTr("Contact request · %1").arg(window.invites.expiry)
+                        : window.journey === "safety" ? window.controller.selectedName
+                        : !window.controller.contactsCurrent || !window.invites.receivedCode
+                            ? qsTr("Contact unavailable")
+                        : window.controller.selectedPresence === "online" || window.controller.selectedPresence === "afk"
+                            ? qsTr("Connected")
+                        : window.controller.selectedPresence === "offline" ? qsTr("Offline") : qsTr("Contact unavailable")
+                }
+                StatusLabel {
+                    Layout.fillWidth: true
+                    text: qsTr("Compare the full safety code over a trusted channel. Stop if it differs.")
+                }
+                StatusLabel {
+                    Layout.fillWidth: true
+                    objectName: "displayedCode"
+                    text: !visible ? "" : window.journey === "share" ? window.invites.safety
+                        : window.invites.loadingCode ? qsTr("Checking…")
+                        : window.invites.receivedCode || qsTr("Safety code unavailable. Go back and try again.")
+                    color: theme.accent
+                }
+                ColumnLayout {
+                    visible: window.journey === "share"
+                    enabled: !window.invites.busy
+                    StatusLabel {
+                        Layout.fillWidth: true
+                        visible: window.invites.conflict
+                        text: qsTr("Conflicting claims or different codes. Decline this request.")
+                        color: theme.warning
+                    }
+                    CheckBox {
+                        id: matched
+                        visible: !window.invites.conflict
+                        text: qsTr("Codes match")
+                        font.pixelSize: theme.body
+                        implicitHeight: theme.touch
+                    }
+                    Action {
+                        visible: !window.invites.conflict
+                        text: qsTr("Mismatch · Decline")
+                        onClicked: window.invites.mismatch()
+                    }
+                    Action {
+                        text: qsTr("Accept")
+                        enabled: matched.checked && !window.invites.conflict
+                        onClicked: window.invites.decide(true)
+                    }
+                    Action {
+                        text: qsTr("Decline and revoke link")
+                        onClicked: window.invites.decide(false)
+                    }
+                }
+            }
+            Item { implicitHeight: window.keyboardClearance }
+        }
+    }
+
     StackLayout {
-        visible: window.ready && tabs.currentIndex !== 2
+        visible: window.ready && !window.journey && tabs.currentIndex !== 2
         anchors.fill: parent
         anchors.margins: window.compact || window.shortLandscape ? 2 : theme.gap
         anchors.topMargin: tabs.visible && !window.shortLandscape ? tabs.height + theme.gap : anchors.margins
@@ -258,8 +555,16 @@ ApplicationWindow {
         anchors.bottomMargin: Math.max(anchors.margins, window.keyboardOverlap)
         currentIndex: Math.min(1, tabs.currentIndex)
 
-        ColumnLayout {
-
+        GridLayout {
+            columns: window.shortLandscape ? 2 : 1
+            Action {
+                objectName: "addContact"
+                visible: contacts.visible
+                Layout.fillWidth: !window.shortLandscape
+                text: window.invites.safety ? qsTr("Add contact · Request")
+                      : window.invites.interrupted ? qsTr("Add contact · Check status") : qsTr("Add contact")
+                onClicked: window.showInvite("menu")
+            }
             ListView {
                 id: contacts
                 objectName: "contacts"
@@ -349,12 +654,15 @@ ApplicationWindow {
                         maximumLineCount: 1
                         elide: Text.ElideRight
                     }
-                    StatusLabel {
+                    RowLayout {
                         visible: !(window.sideBySide && window.chat.failed)
                                  && !compactJump.visible && !(window.chat.failed && window.width < 360)
-                        text: window.controller.selectedPresence
-                        font.pixelSize: theme.presence
-                        color: text === "online" ? theme.online : theme.muted
+                        StatusLabel {
+                            text: window.controller.selectedPresence
+                            font.pixelSize: theme.presence
+                            color: text === "online" ? theme.online : theme.muted
+                        }
+                        SafetyAction { objectName: "compactSafety"; visible: window.compact }
                     }
                     Action {
                         id: compactJump
@@ -370,6 +678,11 @@ ApplicationWindow {
                     }
                 }
 
+                SafetyAction {
+                    objectName: "viewSafety"
+                    visible: !window.compact
+                    Layout.fillWidth: true
+                }
                 StatusLabel {
                     Layout.fillWidth: true
                     visible: !window.compact && text.length > 0
