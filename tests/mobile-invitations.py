@@ -46,6 +46,10 @@ def retry_after_decline(root):
             if attempt == "retry":
                 assert link != old
                 before = b.mark()
+                address, query = link.split("?", 1)
+                damaged = address[:-1] + ("a" if address[-1] != "a" else "b") + "?" + query
+                b.send(dict(add, id="damaged", payload=damaged))
+                b.wait(peers.event_is("error", request="damaged", code="invite_rejected"), 10, before)
                 b.send(dict(add, id="same", payload=old))
                 b.wait(peers.event_is("invite.existing", request="same", key=ka), 10, before)
                 changed = link[:-1] + ("a" if link[-1] != "a" else "b")

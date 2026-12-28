@@ -1314,16 +1314,20 @@ int omaq_tox_friend_never_connected(struct omaq_tox *t, uint32_t friend_number)
 		err == TOX_ERR_FRIEND_GET_LAST_ONLINE_OK;
 }
 
+int omaq_tox_address_valid(const char *addr_hex)
+{
+	uint8_t addr[TOX_ADDRESS_SIZE], checksum[2] = {0};
+	if (!addr_hex || strlen(addr_hex) != sizeof(addr) * 2 || hex_in(addr_hex, addr, sizeof(addr)))
+		return 0;
+	for (size_t i = 0; i < sizeof(addr); i++)
+		checksum[i % 2] ^= addr[i];
+	return !checksum[0] && !checksum[1];
+}
+
 int omaq_tox_friend_reinvite(struct omaq_tox *t,const char *addr_hex,const char *msg,uint32_t *fn_out)
 {
     uint8_t addr[TOX_ADDRESS_SIZE];
     if(!t || !t->tox || !addr_hex || !msg || strlen(addr_hex)!=sizeof(addr)*2 || hex_in(addr_hex,addr,sizeof(addr)))return OMAQ_TOX_ADD_REJECTED;
-    /* Reject a damaged destination before touching the existing transport. */
-    uint8_t checksum[2] = {0};
-    for (size_t i = 0; i < sizeof(addr); i++)
-        checksum[i % 2] ^= addr[i];
-    if (checksum[0] || checksum[1])
-        return OMAQ_TOX_ADD_REJECTED;
     uint32_t old=omaq_tox_friend_by_pk(t,addr);
     if(old==UINT32_MAX)return omaq_tox_friend_add(t,addr_hex,msg,fn_out);
     Tox_Err_Friend_Delete deleted;

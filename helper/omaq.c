@@ -11165,7 +11165,7 @@ static void rendezvous_tick(void) {
         struct harbor_rendezvous r;if(harbor_rendezvous_get(home_dir(),keys[i],&r))continue;
         unsigned char bytes[32];if(endpoint_key(keys[i],bytes))continue;
         uint32_t friend=omaq_tox_friend_by_pk(g_tox,bytes);
-        if(friend==UINT32_MAX || !friend_has_pin(friend) || ratchet_has_session_friend(friend)){
+        if(friend==UINT32_MAX || ratchet_has_session_friend(friend)){
             (void)harbor_rendezvous_drop(home_dir(),keys[i]);
             continue;
         }
@@ -11175,6 +11175,7 @@ static void rendezvous_tick(void) {
                 (void)harbor_rendezvous_put(home_dir(), keys[i], "-", 1);
             continue;
         }
+        if (!friend_has_pin(friend)) continue;
         char wire[160];snprintf(wire,sizeof(wire),"HPI2|%s|rk=%s",r.invite,rk);
         (void)endpoint_send(keys[i],wire);
         if(omaq_tox_friend_online(g_tox,friend))(void)request_ratchet_session(friend);
@@ -12555,6 +12556,10 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 				have_redeemed_event = 1;
 			}
 #endif
+			if (replace_transport && !omaq_tox_address_valid(inv.tox_addr)) {
+				emit_identity_error("invite_rejected", op->id);
+				return 0;
+			}
 			if (omaq_direct_state_add_begin(home_dir(), contact_key, inv.rk) != 0) {
 				emit_identity_error("direct_state_migration_failed", op->id);
 				return 0;
@@ -12564,16 +12569,17 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 				emit_identity_error("contact_limit", op->id);
 				return 0;
 			}
-			if (harbor_rendezvous_put(home_dir(), contact_key, inv.id, (uint64_t)inv.expiry)) {
+			/* A crash before the native save must leave a retryable attempt,
+			 * never a live token for a request we have not replaced yet. */
+			if (harbor_rendezvous_put(home_dir(), contact_key, retry_pending ? "-" : inv.id,
+						  retry_pending ? 1 : (uint64_t)inv.expiry)) {
 				(void)omaq_direct_state_add_finish(home_dir());
 				emit_identity_error("invite_rendezvous_failed", op->id);
 				return 0;
 			}
 			add_rc = replace_transport ? omaq_tox_friend_reinvite(g_tox,inv.tox_addr,request,&fn) : omaq_tox_friend_add(g_tox, inv.tox_addr, request, &fn);
 			if (add_rc != 0) {
-				if (retry_pending)
-					(void)harbor_rendezvous_put(home_dir(), contact_key, "-", 1);
-				else
+				if (!retry_pending)
 					(void)harbor_rendezvous_drop(home_dir(), contact_key);
 				if (add_rc == OMAQ_TOX_ADD_STATE_FAILED)
 					fail_direct_state_backend();
@@ -12596,6 +12602,11 @@ static int handle_op(const omaq_op *op, int *identity_ready, int owner_fd)
 			if (migrate_direct_state() != 0) {
 				fail_direct_state_backend();
 				emit_identity_error("direct_state_migration_failed", op->id);
+				return 0;
+			}
+			if (retry_pending &&
+			    harbor_rendezvous_put(home_dir(), contact_key, inv.id, (uint64_t)inv.expiry)) {
+				emit_identity_error("invite_rendezvous_failed", op->id);
 				return 0;
 			}
 #if OMAQ_PROTOCOL_VERSION >= 16

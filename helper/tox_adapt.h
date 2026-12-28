@@ -43,6 +43,7 @@ int omaq_tox_set_name(struct omaq_tox *t, const char *name);
 int omaq_tox_friend_pk_hex(struct omaq_tox *t, uint32_t friend_number, char *hex64);
 int omaq_tox_friend_add(struct omaq_tox *t, const char *addr_hex, const char *msg, uint32_t *fn_out);
 void omaq_tox_discard(struct omaq_tox *t);
+int omaq_tox_address_valid(const char *addr_hex);
 int omaq_tox_forget_request(struct omaq_tox *t, const uint8_t *pk);
 int omaq_tox_friend_never_connected(struct omaq_tox *t, uint32_t friend_number);
 /* Journal the verified invitation first. Only provisional or unanswered
